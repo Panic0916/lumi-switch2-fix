@@ -55,6 +55,10 @@ Output: `<out>/exefs/main` and `<out>/exefs/subsdk1`. If you pass `--brerun-prep
 
 If BreRun re-imports or re-prepares the game later, it discards these files. Repeat steps 3–5.
 
+### Troubleshooting
+
+- **Crashes on startup:** try a **different user profile** for the game from the one you used to open the homebrew menu (BreRun). This fixed a startup crash for me. It's unclear why, but it's worth trying before anything else.
+
 ### Tested configuration
 
 - Switch 2, kaiHEN 20261201.1, NX2 BreRun 0.9.5
