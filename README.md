@@ -1,8 +1,12 @@
 # Luminescent Platinum: Switch 2 layout fix (unofficial)
 
-A small patcher that lets **Luminescent Platinum** (the Brilliant Diamond romhack by Team Luminescent) run on setups that load the game's code differently from a Switch 1. The main example is a **Switch 2 running Switch 1 games through kaiHEN + NX2 BreRun**.
+A small patcher that lets **[Luminescent Platinum](https://luminescent.team/)** (the Brilliant Diamond romhack by Team Luminescent) run on setups that load the game's code differently from a Switch 1. The main example is a **Switch 2 running Switch 1 games through kaiHEN + NX2 BreRun**.
 
 > **Unofficial.** This project is not made, endorsed or supported by Team Luminescent, Nintendo, Game Freak, ILCA, or the kaiHEN / NX2 BreRun developers. Please **don't take problems with this patcher to the Luminescent team**. Open an issue here instead.
+
+> **Made with heavy use of AI.** Most of this project — the reverse-engineering, the patcher code and this README — was written with an AI assistant (Claude, by Anthropic), with a person testing every build on real hardware. It has been tested on one setup only (see [Tested configuration](#tested-configuration)). Review the code yourself if that matters to you, keep backups, and use it at your own risk.
+
+**Luminescent Platinum website:** <https://luminescent.team/> — features, FAQ, install guide and download links for the official release.
 
 ## The problem it fixes
 
@@ -23,7 +27,7 @@ The walkers preserve every register and the condition flags (except the scratch 
 ## What you need
 
 - **Your own** dump of **Pokémon Brilliant Diamond** with the **1.3.0 update**. The patcher needs the game's unpacked ExeFS (`main` and `subsdk0`). This project doesn't include or download any game files.
-- The official **Luminescent Platinum 2.2F (BD)** release zip, from the Luminescent team's official channels.
+- The official **Luminescent Platinum 2.2F (BD)** release zip, from the Luminescent team's official channels (see [luminescent.team](https://luminescent.team/)).
 - **Python 3.8+**. Optional: `pip install lz4` makes it faster and produces output that's byte-identical to the tested build. Without it, a slower built-in compressor is used (about 30 seconds); it decodes to exactly the same code and data, but hasn't been tested on a console yet.
 
 The patcher checks every input against the exact files it was tested with, and refuses anything else unless you add `--force`.
