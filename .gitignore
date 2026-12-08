@@ -1,0 +1,17 @@
+# Never commit game or mod files
+main
+subsdk*
+sdk
+rtld
+*.nso
+*.nsp
+*.nsz
+*.xci
+*.ips
+*.zip
+*.bin
+exefs/
+romfs/
+out/
+.brerun-*
+__pycache__/
