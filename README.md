@@ -59,6 +59,17 @@ If BreRun re-imports or re-prepares the game later, it discards these files. Rep
 
 - **Crashes on startup:** try a **different user profile** for the game from the one you used to open the homebrew menu (BreRun). This fixed a startup crash for me. It's unclear why, but it's worth trying before anything else.
 
+### Uninstalling (back to vanilla Brilliant Diamond)
+
+The patch only replaces files in NX2 BreRun's **prepared** folder. Your original game files in the import folder (`<game file>.nxbrerun/exefs/`) are never changed, so going back to vanilla means turning Luminescent off and letting BreRun rebuild the prepared folder from those originals.
+
+1. **Back up your saves first.** Luminescent has its own save handling, so don't load a Luminescent save in vanilla BD (or the other way round). Keep your Luminescent save safe and use a different save slot, or a new save, for vanilla.
+2. **Turn off the Luminescent mod pack in NX2 BreRun.** You don't need to delete it. Leaving it switched off stops Luminescent's game data from loading.
+3. **Move the prepared folder off the SD card**, or rename it: `sdmc:/nx2-brerun/native-switch/0100000011d90000-<id>/`. Moving or renaming it, rather than deleting it, means you can put it back if something goes wrong.
+4. **Launch the plain game from NX2 BreRun.** BreRun should prepare it again from the original files, the same way it did when you first imported the game. If it doesn't, re-import the game with the 1.3.0 update.
+
+**Going back to Luminescent later:** turn the mod pack back on and run the patcher again and copy its output back, as in [Usage](#usage).
+
 ### Tested configuration
 
 - Switch 2, kaiHEN 20261201.1, NX2 BreRun 0.9.5
