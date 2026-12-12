@@ -66,9 +66,9 @@ All rights reserved.
 
 Licensed under the BSD 2-Clause License. The full license text is in [switch/lz4/LICENSE](switch/lz4/LICENSE).
 
-### libnx
+### libounce and libnx
 
-`lumi-switch2-fix.nro` is built with and links libnx (<https://github.com/switchbrew/libnx>), which is licensed under the ISC License:
+`lumi-switch2-fix.nro` is built with and links libounce (<https://github.com/ouncebrew/libounce>), kaiHEN's Switch 2 library, which is based on libnx (<https://github.com/switchbrew/libnx>). Both are licensed under the ISC License; libounce's own license is in its repository (`LICENSES/libounce-ISC.txt`). libnx's license:
 
 Copyright 2017-2018 libnx Authors
 

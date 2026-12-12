@@ -121,12 +121,21 @@ With the stand-in off, the game saves through the donor game's save slot, and Br
 
 Every release's `.nro` is built by GitHub Actions from the code in this repository (see the [Actions](../../actions) tab), so you don't have to build it. If you want to:
 
+The app is a native **Switch 2** app. It's built with devkitPro plus **kaiHEN's Switch 2 devkit** ([ounce-devkit](https://github.com/ouncebrew/ounce-devkit): libounce, a libnx-compatible library). kaiHEN warns that an app *"was built for the Switch 1 or with an older Switch 2 devkit"* if it's built with plain libnx, so use the Switch 2 devkit.
+
 **With GitHub (no installs):** fork this repository, open the **Actions** tab of your fork, enable workflows, and run **Build Switch app** (or push a commit). When it finishes, download `lumi-switch2-fix-nro` from the run's **Artifacts** section. It's a zip containing the `.nro`.
 
-**With Docker (Windows, macOS or Linux):** from the repository folder, run
+**With Docker (Windows, macOS or Linux):** build kaiHEN's devkit image once, then build the app with it. From any folder:
 
 ```
-docker run --rm -v "$PWD:/src" -w /src devkitpro/devkita64 make -C switch
+git clone https://github.com/ouncebrew/ounce-devkit
+docker build -t ounce-devkit ounce-devkit
+```
+
+Then, from this repository's folder:
+
+```
+docker run --rm -v "$PWD:/src" -w /src ounce-devkit make -C switch
 ```
 
 (In Windows PowerShell use `${PWD}` instead of `$PWD`.) The app is written to `switch/lumi-switch2-fix.nro`.
@@ -134,15 +143,25 @@ docker run --rm -v "$PWD:/src" -w /src devkitpro/devkita64 make -C switch
 **With devkitPro installed:**
 
 1. Install devkitPro by following the [official guide](https://devkitpro.org/wiki/Getting_Started). On Windows, use the graphical installer and select the **Switch Development** component. On macOS or Linux, install devkitPro pacman, then run `sudo dkp-pacman -S switch-dev`.
-2. Open a terminal (on Windows, use the **MSYS2** shell that devkitPro installs), go to the repository folder, and run:
+2. Install kaiHEN's Switch 2 devkit. In a terminal (on Windows, the **MSYS2** shell that devkitPro installs):
+
+   ```
+   git clone https://github.com/ouncebrew/ounce-devkit
+   sh ounce-devkit/install.sh
+   ```
+
+   This adds kaiHEN's signed package repository to devkitPro's pacman and installs `libounce`, `ouncevk` and `libkaihen`. Update them later with `dkp-pacman -Syu` (on Windows, `pacman -Syu`).
+3. Go to this repository's folder and run:
 
    ```
    make -C switch
    ```
 
-3. The app is written to `switch/lumi-switch2-fix.nro`. Run `make -C switch clean` to start over.
+4. The app is written to `switch/lumi-switch2-fix.nro`. Run `make -C switch clean` to start over.
 
-Everything else the app needs is already in the repository: the source code is in `switch/source/`, and LZ4 1.9.4 (the exact compressor version that produced the tested build) is in `switch/lz4/`.
+Everything else the app needs is already in this repository: the source code is in `switch/source/`, and LZ4 1.9.4 (the exact compressor version that produced the tested build) is in `switch/lz4/`.
+
+**Switch 1 build:** `make -C switch SWITCH1=1` builds with plain libnx instead (no kaiHEN devkit needed). It's untested, and the Switch 2 app is what the releases contain. Run `make -C switch clean` when switching between the two.
 
 **PC test build (no devkitPro needed):** `make -C switch/host` builds `switch/host/lumi-switch2-fix-host`, a version of the app that runs on a PC against a folder laid out like an SD card (`./switch/host/lumi-switch2-fix-host /path/to/sd-copy`). It answers every question with "yes" and is meant for testing changes, not for normal use. It needs a C compiler (gcc or clang) and make.
 
@@ -150,5 +169,5 @@ Everything else the app needs is already in the repository: the source code is i
 
 - **Luminescent Platinum** © Team Luminescent. Its code module is licensed under BSD-3-Clause and is based on **exlaunch** by shadowninja108 (GPLv2). Its game data is licensed under GPLv3. This patcher contains none of their files; you supply the official release, and the patcher modifies it on your machine. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **NX2 BreRun** and **kaiHEN** are separate projects by their respective authors.
-- The Switch app includes **LZ4** by Yann Collet (BSD 2-Clause, in `switch/lz4/`) and is built with **libnx** by switchbrew (ISC). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- The Switch app includes **LZ4** by Yann Collet (BSD 2-Clause, in `switch/lz4/`) and is built with **libounce** by ouncebrew, kaiHEN's libnx-compatible Switch 2 library based on **libnx** by switchbrew (ISC). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - This patcher: see [LICENSE](LICENSE).
