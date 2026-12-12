@@ -1,9 +1,16 @@
 #---------------------------------------------------------------------------------
-# Builds lumi-switch2-fix.nro with devkitPro (devkitA64 + libnx).
-# Based on the standard libnx application template.
-#   make          -> lumi-switch2-fix.nro
-#   make clean
-# To build the PC test version instead, see host/Makefile.
+# Builds lumi-switch2-fix.nro.
+#
+# By default it's a native Switch 2 app, built with kaiHEN's Switch 2 devkit
+# (libounce, from https://github.com/ouncebrew/ounce-devkit) on top of devkitPro.
+# kaiHEN's loader warns about apps built for the Switch 1 or with an older devkit.
+#
+#   make             -> lumi-switch2-fix.nro for Switch 2 (needs libounce)
+#   make SWITCH1=1   -> a Switch 1 build with plain libnx
+#   make clean       (run it when switching between the two)
+#
+# Based on the standard libnx application template. To build the PC test
+# version instead, see host/Makefile.
 #---------------------------------------------------------------------------------
 .SUFFIXES:
 
@@ -12,7 +19,16 @@ $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>/de
 endif
 
 TOPDIR ?= $(CURDIR)
+ifeq ($(SWITCH1),1)
 include $(DEVKITPRO)/libnx/switch_rules
+CPU_FLAGS := -march=armv8-a+crc+crypto -mtune=cortex-a57
+else
+ifeq ($(wildcard $(DEVKITPRO)/libounce/switch2_rules),)
+$(error "kaiHEN's Switch 2 devkit (libounce) is not installed. See the README, or build for Switch 1 with: make SWITCH1=1")
+endif
+include $(DEVKITPRO)/libounce/switch2_rules
+CPU_FLAGS := $(SWITCH2_CPU)
+endif
 
 #---------------------------------------------------------------------------------
 TARGET      := lumi-switch2-fix
@@ -27,7 +43,7 @@ APP_AUTHOR  := lumi-switch2-fix contributors
 APP_VERSION := 1.1.0-beta
 
 #---------------------------------------------------------------------------------
-ARCH    := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+ARCH    := $(CPU_FLAGS) -mtp=soft -fPIE
 
 CFLAGS  := -g -Wall -Wno-format-truncation -O2 -ffunction-sections $(ARCH) $(DEFINES)
 CFLAGS  += $(INCLUDE) -D__SWITCH__
