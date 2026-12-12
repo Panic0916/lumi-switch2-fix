@@ -1,8 +1,10 @@
 # Luminescent Platinum: Switch 2 layout fix (unofficial)
 
-A small patcher that lets **[Luminescent Platinum](https://luminescent.team/)** (the Brilliant Diamond romhack by Team Luminescent) run on setups that load the game's code differently from a Switch 1. The main example is a **Switch 2 running Switch 1 games through kaiHEN + NX2 BreRun**.
+A small patcher that lets **[Luminescent Platinum](https://luminescent.team/)** (the Brilliant Diamond / Shining Pearl romhack by Team Luminescent) run on setups that load the game's code differently from a Switch 1. The main example is a **Switch 2 running Switch 1 games through kaiHEN + NX2 BreRun**.
 
 > **New: now works directly on the Switch 2.** The patcher was recently updated to also come as a homebrew app (`lumi-switch2-fix.nro`) that runs straight from the homebrew menu on your Switch 2 — no PC or Python needed. It finds the files on your SD card, patches them, backs up what it replaces and installs the result. See [Option A](#option-a-on-your-switch-2-homebrew-app).
+
+> **Shining Pearl (new, being tested):** version 1.2.0 adds Shining Pearl 1.3.0. Its result is checked against a reference build, but it hasn't been tested on a console yet, so the app asks you to confirm with **Y** (`--force` on PC). Back up your saves.
 
 > **Unofficial.** This project is not made, endorsed or supported by Team Luminescent, Nintendo, Game Freak, ILCA, or the kaiHEN / NX2 BreRun developers. Please **don't take problems with this patcher to the Luminescent team**. Open an issue here instead.
 
@@ -24,12 +26,12 @@ It rewrites every place where the two modules refer to each other, so the real a
 | Jumps from the mod back into the game | 1,228 (298 functions) | Routed through a matching walker inside the mod |
 | Pointers stored in the mod that point into the game | 116 | Rewritten with correct values the first time the game enters the mod |
 
-The walkers preserve every register and the condition flags (except the scratch registers `x16`/`x17`), because many of the mod's hooks jump into and back out of the middle of game functions. Code space comes from game functions the mod replaces anyway, and from unused padding inside the mod's own file, so nothing that's still used is moved or overwritten. The method doesn't depend on where the modules end up, so it should also work on a normal Switch 1, but that hasn't been tested.
+The walkers preserve every register and the condition flags (except the scratch registers `x16`/`x17`), because many of the mod's hooks jump into and back out of the middle of game functions. Code space comes from game functions the mod replaces anyway, and from unused padding inside the mod's own file, so nothing that's still used is moved or overwritten. Shining Pearl's version of the mod has less padding, so for it the stubs for ordinary function calls are 4 bytes instead of 8: a shared entry reads the calling instruction through the return address to work out which stub was used. Brilliant Diamond's output is unchanged. The method doesn't depend on where the modules end up, so it should also work on a normal Switch 1, but that hasn't been tested.
 
 ## What you need
 
-- **Your own** dump of **Pokémon Brilliant Diamond** with the **1.3.0 update**. The patcher needs the game's unpacked ExeFS (`main` and `subsdk0`). This project doesn't include or download any game files.
-- The official **Luminescent Platinum 2.2F (BD)** release zip, from the Luminescent team's official channels (see [luminescent.team](https://luminescent.team/)).
+- **Your own** dump of **Pokémon Brilliant Diamond** or **Shining Pearl**, with the **1.3.0 update**. The patcher needs the game's unpacked ExeFS (`main` and `subsdk0`). This project doesn't include or download any game files.
+- The official **Luminescent Platinum 2.2F** release zip for that game (Luminescent has separate **BD** and **SP** downloads), from the Luminescent team's official channels (see [luminescent.team](https://luminescent.team/)).
 - Either the **Switch app** (`lumi-switch2-fix.nro` from [Releases](../../releases)), or, for the PC version, **Python 3.8+**. Optional for the PC version: `pip install lz4` makes it faster and produces output that's byte-identical to the tested build. Without it, a slower built-in compressor is used (about 30 seconds); it decodes to exactly the same code and data, but hasn't been tested on a console yet.
 
 Both versions check every input against the exact files they were tested with, and refuse anything else unless you explicitly confirm (`--force` on PC, the **Y** button in the app).
@@ -38,22 +40,24 @@ Both versions check every input against the exact files they were tested with, a
 
 1. **Import the game in NX2 BreRun** with the 1.3.0 update. Name the update file after the base game with `.update.nsp` added, for example `Game.nsp` and `Game.nsp.update.nsp`. Check that BreRun shows version 1.3.0. Launch the plain game once so BreRun prepares it.
 2. **Install Luminescent's game data as a mod pack.** The zip is too big for BreRun's ZIP importer, so extract it and copy the `romfs` folder to
-   `sdmc:/switch/nx2-brerun/contents/0100000011D90000/mods/Luminescent/romfs/`
-   Then enable the pack in BreRun. Don't install the `.ips` anywhere it would be loaded: the app builds it into `main`.
-3. **Give the app Luminescent's code files.** From the extracted release, copy:
-   - `exefs/subsdk1` to `sdmc:/switch/lumi-switch2-fix/lumi/exefs/subsdk1`
-   - the patch file `94CEAE325C205C4B9D6F7235552F28FD.ips` (search the extracted release for it) to `sdmc:/switch/lumi-switch2-fix/lumi/`
+   - Brilliant Diamond: `sdmc:/switch/nx2-brerun/contents/0100000011D90000/mods/Luminescent/romfs/`
+   - Shining Pearl: `sdmc:/switch/nx2-brerun/contents/010018E011D92000/mods/Luminescent/romfs/`
 
-   The app also finds them if they're inside the mod pack's own `exefs` folder (`.../mods/Luminescent/exefs/`).
+   Then enable the pack in BreRun. Don't install the `.ips` anywhere it would be loaded: the app builds it into `main`.
+3. **Give the app Luminescent's code files.** From the extracted release, copy the whole `exefs` folder (it holds `subsdk1` and the `.ips`) to
+   - Brilliant Diamond: `sdmc:/switch/lumi-switch2-fix/lumi/BD/exefs/`
+   - Shining Pearl: `sdmc:/switch/lumi-switch2-fix/lumi/SP/exefs/`
+
+   The app pairs each `.ips` with the `subsdk1` next to it. It also finds the files inside a mod pack's own `exefs` folder (`.../mods/Luminescent/exefs/`), and in the older layout (`lumi/exefs/subsdk1` with BD's `.ips` in `lumi/`).
 4. **Copy `lumi-switch2-fix.nro`** from [Releases](../../releases) to `sdmc:/switch/`.
-5. **Run "Lumi Switch 2 Fix"** from the homebrew menu. It shows what it found; press **A** to patch and install. Compressing the game code takes a minute or two.
+5. **Run "Lumi Switch 2 Fix"** from the homebrew menu. If you've set up both games, it asks which one to patch. It shows what it found; press **A** to patch and install. Compressing the game code takes a minute or two.
 6. **Launch the game from NX2 BreRun** with the Luminescent mod pack enabled. On a new game, the language screen should have a gold background. The party screen should offer nicknaming and move changes, and the Pokémon Center nurse should act normally.
 
 What the app does, in order:
 
-- Finds the game's `main` and `subsdk0` in BreRun's import folder (`<game file>.nxbrerun/exefs/`), Luminescent's `subsdk1` and `.ips`, and BreRun's prepared folder (`/nx2-brerun/native-switch/0100000011d90000-<id>/`). If it finds more than one candidate, it asks you to pick.
-- Checks every input against the tested versions. Untested inputs are refused unless you press **Y** to continue anyway.
-- Patches exactly like the PC version, with a progress bar while it compresses. With the tested inputs, it then checks that the result is **byte-for-byte identical to the build tested on a Switch 2**, and writes nothing if it isn't.
+- Finds the games' `main` and `subsdk0` in BreRun's import folders (`<game file>.nxbrerun/exefs/`), matches each to Luminescent's `.ips` for its build ID and the `subsdk1` that goes with it, and finds the game's BreRun prepared folder (`/nx2-brerun/native-switch/<title ID>-<id>/`). If it finds more than one candidate, it asks you to pick.
+- Checks every input against the versions it knows. Anything else, and Shining Pearl until it has been tested on a console, needs **Y** to continue.
+- Patches exactly like the PC version, with a progress bar while it compresses. With known inputs, it then checks that the result is **byte-for-byte identical to the reference build** (for BD, the build tested on a Switch 2), and writes nothing if it isn't.
 - Backs up the files it's about to replace to `sdmc:/switch/lumi-switch2-fix/backup/<folder>-<date>-<time>/`.
 - Writes the new `exefs/main` and `exefs/subsdk1` in place, reads each file back to check it, removes the `subsdk1.stub` placeholder, and updates BreRun's two fingerprint lists. It only writes to the SD card. If a write fails, it shows which file, which step and why.
 
@@ -71,7 +75,9 @@ Output: `<out>/exefs/main` and `<out>/exefs/subsdk1`. If you pass `--brerun-prep
 
 1. **Import the game in BreRun** with the 1.3.0 update. Name the update file after the base game with `.update.nsp` added, for example `Game.nsp` and `Game.nsp.update.nsp`. Check that BreRun shows version 1.3.0. Launch the plain game once so BreRun prepares it.
 2. **Install Luminescent's game data as a mod pack.** The zip is too big for BreRun's ZIP importer, so extract it and copy the `romfs` folder to
-   `sdmc:/switch/nx2-brerun/contents/0100000011D90000/mods/Luminescent/romfs/`
+   - Brilliant Diamond: `sdmc:/switch/nx2-brerun/contents/0100000011D90000/mods/Luminescent/romfs/`
+   - Shining Pearl: `sdmc:/switch/nx2-brerun/contents/010018E011D92000/mods/Luminescent/romfs/`
+
    Then enable the pack in BreRun. Don't install the `.ips` anywhere: this patcher builds it into `main`.
 3. **Copy these from the SD card to your PC** (or point the patcher straight at them through a card reader):
    - the import folder's ExeFS: `sdmc:/Games/<your game file>.nsp.nxbrerun/exefs/` (contains `main` and `subsdk0`)
@@ -106,6 +112,7 @@ Don't use the app's backup folder (`sdmc:/switch/lumi-switch2-fix/backup/`) to g
 - Switch 2, kaiHEN 20261201.1, NX2 BreRun 0.9.5
 - Patched with the PC version 1.0.0, and with the Switch app 1.1.0 (built with libounce 20261127)
 - Pokémon Brilliant Diamond 1.3.0 (US), Luminescent Platinum 2.2F
+- Pokémon Shining Pearl 1.3.0 (US), Luminescent Platinum 2.2F SP: patches, and matches the reference build; **not yet tested on a console**
 - BreRun Service stand-in **off**. The donor was a different game from the one BreRun was opened from (opened from New Pokémon Snap, donor Super Mario RPG).
 - Tested through the early game: new game, party menu features, Pokémon Center.
 
@@ -114,7 +121,7 @@ With the stand-in off, the game saves through the donor game's save slot, and Br
 ## Limits and warnings
 
 - The Switch app is new. It has been tested on one Switch 2 (see [Tested configuration](#tested-configuration)). Its patching code is a C port of the Python version and produces byte-identical output (checked on a PC, and the app checks again on your console). Please report problems in [Issues](../../issues).
-- Only Brilliant Diamond 1.3.0 + Luminescent 2.2F is tested. Shining Pearl, or other Luminescent versions, may work with `--force` (all values are read from the files), but nobody has tested them yet. Reports are welcome.
+- Brilliant Diamond 1.3.0 + Luminescent 2.2F is tested on a console. Shining Pearl 1.3.0 + Luminescent 2.2F is supported but not yet console-tested, so it needs `--force` or **Y**. Other Luminescent versions may work with `--force` (all values are read from the files), but nobody has tested them. Reports are welcome.
 - Only part of the game has been played with this patch. If it crashes somewhere specific, please open an issue saying where.
 - Homebrew and romhacks carry risks. Use your own dumps, stay offline while playing modified games, and keep backups.
 

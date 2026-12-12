@@ -1,6 +1,6 @@
 /* PC test front end: runs the same app flow against a folder that mimics an SD card.
  * Every question is answered "yes" and the first choice is picked, unless
- * LUMI_ANSWER=no is set in the environment.
+ * LUMI_ANSWER=no is set in the environment. LUMI_CHOICE=<n> picks choice n instead.
  *
  *   make -C switch host
  *   ./switch/lumi-switch2-fix-host /path/to/sd-card-copy
@@ -36,8 +36,11 @@ int ui_confirm(const char *question, int require_y) {
 int ui_choose(const char *title, const char *const *items, int n) {
     printf("%s\n", title);
     for (int i = 0; i < n; i++) printf("  %d) %s\n", i, items[i]);
-    printf("-> 0\n");
-    return answer_yes() ? 0 : -1;
+    const char *c = getenv("LUMI_CHOICE");
+    int k = c ? atoi(c) : 0;
+    if (k < 0 || k >= n) k = 0;
+    printf("-> %d\n", k);
+    return answer_yes() ? k : -1;
 }
 
 int main(int argc, char **argv) {

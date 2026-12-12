@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LUMI_FIX_VERSION "1.1.0"
+#define LUMI_FIX_VERSION "1.2.0"
 
 typedef struct {
     uint8_t *data;
@@ -13,14 +13,20 @@ typedef struct {
 
 void buf_free(Buf *b);
 
-/* Inputs this tool has been tested with (same values as the Python version). */
-extern const char *const TESTED_MAIN;    /* BD 1.3.0 main, as unpacked by NX2 BreRun */
-extern const char *const TESTED_SUBSDK0; /* BD 1.3.0 subsdk0 */
-extern const char *const TESTED_SUBSDK1; /* Luminescent 2.2F BD exefs/subsdk1 */
-extern const char *const TESTED_IPS;     /* Luminescent 2.2F BD exefs/<buildid>.ips */
-/* Outputs produced from the tested inputs (the build that was tested on a Switch 2). */
-extern const char *const TESTED_OUT_MAIN;
-extern const char *const TESTED_OUT_SUBSDK1;
+/* Games this tool knows: the exact input files (main and subsdk0 as unpacked by NX2 BreRun, and
+ * Luminescent 2.2F's exefs/subsdk1 and <buildid>.ips), and the output they give. */
+typedef struct {
+    const char *name;       /* e.g. "Brilliant Diamond 1.3.0" */
+    const char *build_id;   /* main's build ID, 32 uppercase hex characters */
+    const char *title_id;   /* uppercase, e.g. "0100000011D90000" */
+    const char *main, *subsdk0, *subsdk1, *ips; /* SHA-256 of the inputs */
+    const char *out_main, *out_subsdk1;         /* SHA-256 of the outputs */
+    int console_tested;     /* 1 once the result has been tested on a Switch 2 */
+} LumiGame;
+
+extern const LumiGame LUMI_GAMES[];
+extern const int LUMI_NGAMES;
+const LumiGame *lumi_find_game(const char *build_id);
 
 typedef struct {
     int jumps, targets, fixups; /* mod -> game */

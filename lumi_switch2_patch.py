@@ -24,15 +24,27 @@ Usage: see README.md, or run with --help.
 """
 import argparse, hashlib, io, os, struct, sys, zipfile
 
-VERSION = "1.0.0"
+VERSION = "1.2.0"
 
-# Inputs this tool has been tested with. Other inputs are refused unless --force is given.
-TESTED = {
-    "main":    "9c6b1d847d8fb3a1946b80539de7f0326108568194400044606f4affb5f0a677",  # BD 1.3.0 main (as unpacked by NX2 BreRun)
-    "subsdk0": "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2",  # BD 1.3.0 subsdk0
-    "subsdk1": "9c8a9786e09bef72797cd374296aa633ed2bd6134519bf6a633e2c932d6e4e8a",  # Luminescent 2.2F BD exefs/subsdk1
-    "ips":     "f4fe05e206348f8e13c80f0d23539dd1d6952da8036d32a0fcabf4daa78f4f50",  # Luminescent 2.2F BD exefs/<buildid>.ips
-}
+# Games this tool knows: the exact input files (main and subsdk0 as unpacked by NX2 BreRun, and
+# Luminescent 2.2F's exefs/subsdk1 and <buildid>.ips), and the output they give with the 'lz4'
+# package. Other inputs, and games not yet tested on a console, need --force.
+GAMES = [
+    {"name": "Brilliant Diamond 1.3.0", "build_id": "94CEAE325C205C4B9D6F7235552F28FD", "console_tested": True,
+     "main":    "9c6b1d847d8fb3a1946b80539de7f0326108568194400044606f4affb5f0a677",
+     "subsdk0": "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2",
+     "subsdk1": "9c8a9786e09bef72797cd374296aa633ed2bd6134519bf6a633e2c932d6e4e8a",
+     "ips":     "f4fe05e206348f8e13c80f0d23539dd1d6952da8036d32a0fcabf4daa78f4f50",
+     "out_main":    "67df39e4a633913cf65ec615694a590f53ab5419f7d080ac0288494d6b4c079e",
+     "out_subsdk1": "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054"},
+    {"name": "Shining Pearl 1.3.0", "build_id": "38F59CBDA2EB9C44B72F94C4D25935A2", "console_tested": False,
+     "main":    "db3b38289975377eae2df2afae24d2e1802d2cbc5af6ec029ed72d1f1cd87c03",
+     "subsdk0": "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2",
+     "subsdk1": "9c1e50b7a85821efb7dfba186ee768ffbb49720f14ba244345dac3981663e4b4",
+     "ips":     "51caad670a838136dd6f221d95364e9e0110374fdd47e1c5bbfbf08f932d14d2",
+     "out_main":    "7e90e7c1a855f764bf65b04371f2e06e3a2378cd4467b7ba31cf2d1e291faeb9",
+     "out_subsdk1": "3dc576a5e4fbd9de94ba11f26d674c4c868e25b06360410a6d7479f5b8920efb"},
+]
 
 def sha256(b): return hashlib.sha256(b).hexdigest()
 
@@ -211,6 +223,13 @@ def ldrx_reg(t, n, m): return 0xF8606800 | (m << 16) | (n << 5) | t
 def strx_reg(t, n, m): return 0xF8206800 | (m << 16) | (n << 5) | t
 def ldpw(t1, t2, n, off=0): return 0x29400000 | (((off // 4) & 0x7F) << 15) | (t2 << 10) | (n << 5) | t1
 def ldpw_post(t1, t2, n, off): return 0x28C00000 | (((off // 4) & 0x7F) << 15) | (t2 << 10) | (n << 5) | t1
+def ldur_w_m4(t, n): return 0xB85FC000 | (n << 5) | t                 # ldur wT, [xN, #-4]
+def sbfiz_x_2_26(d, n): return 0x937E6400 | (n << 5) | d              # sbfiz xD, xN, #2, #26
+def lsr2(d, n): return 0xD342FC00 | (n << 5) | d                      # lsr xD, xN, #2
+def adr(pc, d, target):
+    imm = target - pc
+    if not -(1 << 20) <= imm < (1 << 20): raise ValueError("adr out of range")
+    return 0x10000000 | ((imm & 3) << 29) | (((imm >> 2) & 0x7FFFF) << 5) | d
 def mov64(d, val):
     out = [movz(d, val & 0xFFFF, 0)]
     for sh in (16, 32, 48):
@@ -283,6 +302,13 @@ def walker_mod(base, selfobj, key_main, table):
         _restore_and_jump(emit)
     return _assemble(base, body)
 
+def walker_bl_entry(base, bl_stubs):
+    """Entry for 4-byte BL stubs ("b walker_bl"). The BL site left its return address in x30,
+    so the instruction before it is the "bl stub" that got here; its offset gives the stub,
+    and the stub's position gives the index. Uses only x16/x17. Falls through into walker_mod."""
+    return [ldur_w_m4(16, 30), sbfiz_x_2_26(16, 16), addr(16, 16, 30),
+            adr(base + 12, 17, bl_stubs + 4), subr(16, 16, 17), lsr2(16, 16)]
+
 def branch_target(pc, w):
     imm = w & 0x3FFFFFF
     if imm & 0x2000000: imm -= 1 << 26
@@ -334,7 +360,15 @@ def patch_mod(mod, sub1_sw1_base, key_main):
         if is_branch(w):
             t = branch_target(pc, w)
             if t < 0 or t >= memend: sites.append((pc, w, t + sub1_sw1_base))
-    targets = sorted(set(mt for _, _, mt in sites)); idx = {mt: i for i, mt in enumerate(targets)}
+    targets = sorted(set(mt for _, _, mt in sites))
+    # Compact layout, only when the normal one doesn't fit (e.g. Shining Pearl): 4-byte stubs for
+    # targets reached by BL, numbered first in the jump table.
+    walker_len = len(walker_mod(n, 0, key_main, 0))
+    compact = n + 4 * walker_len + 8 * len(targets) > ro_mo
+    if compact:
+        bl_t = sorted(set(mt for _, w, mt in sites if (w >> 26) == 0x25))
+        targets = bl_t + sorted(set(targets) - set(bl_t))
+    idx = {mt: i for i, mt in enumerate(targets)}
     if len(targets) > 0xFFFF: raise SystemExit("too many targets")
     tbl_off = (len(ro) + 3) & ~3; tbl = ro_mo + tbl_off
     ro.extend(b"\0" * (tbl_off - len(ro)))
@@ -343,21 +377,43 @@ def patch_mod(mod, sub1_sw1_base, key_main):
     ro.extend(b"\0" * (fix_off - len(ro)))
     for o, t in fix: ro.extend(struct.pack("<II", o, t))
     if ro_mo + len(ro) > d_mo: raise SystemExit("not enough spare space in the mod's read-only data")
-    wk = walker_mod(n, m0["module_object"], key_main, tbl)
-    for x in wk: text.extend(struct.pack("<I", x))
-    stub_at = {}
-    for mt in targets:
-        s = len(text); stub_at[mt] = s
-        text.extend(struct.pack("<I", movz(16, idx[mt]))); text.extend(struct.pack("<I", b(s + 4, n)))
+    stub_at = {}; bl_stub_at = {}
+    if not compact:
+        wk = walker_mod(n, m0["module_object"], key_main, tbl)
+        for x in wk: text.extend(struct.pack("<I", x))
+        for mt in targets:
+            s = len(text); stub_at[mt] = s
+            text.extend(struct.pack("<I", movz(16, idx[mt]))); text.extend(struct.pack("<I", b(s + 4, n)))
+    else:
+        entry = n; wbase = n + 4 * 6
+        bl_stubs = wbase + 4 * walker_len
+        for x in walker_bl_entry(entry, bl_stubs): text.extend(struct.pack("<I", x))
+        wk = walker_mod(wbase, m0["module_object"], key_main, tbl)
+        for x in wk: text.extend(struct.pack("<I", x))
+        for i, mt in enumerate(bl_t):
+            s = len(text); assert s == bl_stubs + 4 * i; bl_stub_at[mt] = s
+            text.extend(struct.pack("<I", b(s, entry)))
+        for mt in targets:
+            if any((w >> 26) == 0x05 and t == mt for _, w, t in sites):
+                s = len(text); stub_at[mt] = s
+                text.extend(struct.pack("<I", movz(16, idx[mt]))); text.extend(struct.pack("<I", b(s + 4, wbase)))
     if len(text) > ro_mo: raise SystemExit("not enough spare space after the mod's code")
     for pc, w, mt in sites:
-        struct.pack_into("<I", text, pc, (bl if (w >> 26) == 0x25 else b)(pc, stub_at[mt]))
-    # verify
+        if (w >> 26) == 0x25:
+            struct.pack_into("<I", text, pc, bl(pc, bl_stub_at[mt] if compact else stub_at[mt]))
+        else:
+            struct.pack_into("<I", text, pc, b(pc, stub_at[mt]))
+    # verify: follow each rewritten jump to its stub and check that the stub selects the right target
     for pc, w, mt in sites:
         nw = struct.unpack_from("<I", text, pc)[0]; s = branch_target(pc, nw)
-        i = (struct.unpack_from("<I", text, s)[0] >> 5) & 0xFFFF
+        sw = struct.unpack_from("<I", text, s)[0]
+        if compact and (w >> 26) == 0x25:
+            assert sw == b(s, n) and (s - bl_stubs) % 4 == 0
+            i = (s - bl_stubs) // 4
+        else:
+            i = (sw >> 5) & 0xFFFF
         assert struct.unpack_from("<I", ro, tbl_off + 4 * i)[0] == mt
-    return {"jumps": len(sites), "targets": len(targets), "fixups": len(fix), "fixtbl": fixtbl}
+    return {"jumps": len(sites), "targets": len(targets), "fixups": len(fix), "fixtbl": fixtbl, "compact": compact}
 
 def patch_main(main, ips_words, mod_original_text, main_end, sub1_sw1_base, key_mod, fixtbl, nfix):
     """Applies the .ips with every jump into the mod routed through a runtime walker."""
@@ -408,25 +464,34 @@ def patch_main(main, ips_words, mod_original_text, main_end, sub1_sw1_base, key_
 # --------------------------------------------------------------------------------------
 # Inputs / outputs
 # --------------------------------------------------------------------------------------
-def read_lumi(path, build_id_hex):
-    """Returns (subsdk1 bytes, ips bytes) from a Luminescent release zip or extracted folder."""
-    ips_name = build_id_hex + ".ips"
+def read_lumi(path, build_id_hex, game):
+    """Returns (subsdk1 bytes, ips bytes) from a Luminescent release zip or extracted folder.
+    The subsdk1 is the one next to the .ips (or in an exefs folder beside it); with several
+    candidates elsewhere, the one this tool knows for the game is used."""
+    ips_name = (build_id_hex + ".ips").lower()
+    subs = []; ips = None; ips_dir = None
     if os.path.isfile(path) and zipfile.is_zipfile(path):
-        z = zipfile.ZipFile(path); sub = ips = None
+        z = zipfile.ZipFile(path)
         for n in z.namelist():
-            low = n.replace("\\", "/").lower()
-            if low.endswith("/exefs/subsdk1") or low == "exefs/subsdk1": sub = z.read(n)
-            if low.endswith(ips_name.lower()): ips = z.read(n)
-        if sub is None or ips is None: raise SystemExit("could not find exefs/subsdk1 and %s in the zip" % ips_name)
-        return sub, ips
-    sub = ips = None
-    for root, _, files in os.walk(path):
-        for f in files:
-            full = os.path.join(root, f)
-            if f == "subsdk1" and os.path.basename(root).lower() == "exefs": sub = open(full, "rb").read()
-            if f.lower() == ips_name.lower(): ips = open(full, "rb").read()
-    if sub is None or ips is None: raise SystemExit("could not find exefs/subsdk1 and %s under %s" % (ips_name, path))
-    return sub, ips
+            low = n.replace("\\", "/").lower(); d = low.rsplit("/", 1)[0] if "/" in low else ""
+            if low.endswith("/exefs/subsdk1") or low == "exefs/subsdk1": subs.append((d, z.read(n)))
+            if low.rsplit("/", 1)[-1] == ips_name: ips = z.read(n); ips_dir = d
+        where = "the zip"
+    else:
+        for root, _, files in os.walk(path):
+            for f in files:
+                full = os.path.join(root, f); d = os.path.normcase(os.path.abspath(root))
+                if f == "subsdk1" and os.path.basename(root).lower() == "exefs": subs.append((d, open(full, "rb").read()))
+                if f.lower() == ips_name: ips = open(full, "rb").read(); ips_dir = d
+        where = path
+    if ips is None: raise SystemExit("could not find %s.ips in %s" % (build_id_hex, where))
+    if not subs: raise SystemExit("could not find exefs/subsdk1 in %s" % where)
+    sep = "/" if "/" in (ips_dir or "") or where == "the zip" else os.sep
+    near = [b for d, b in subs if d == ips_dir or d == (ips_dir + sep + "exefs" if ips_dir else "exefs")]
+    known = [b for d, b in subs if game and sha256(b) == game["subsdk1"]]
+    for pick in (near, known, [b for _, b in subs] if len(subs) == 1 else []):
+        if len(pick) >= 1: return pick[0], ips
+    raise SystemExit("found several exefs/subsdk1 files in %s and can't tell which belongs to %s.ips" % (where, build_id_hex))
 
 def update_brerun_lists(folder, outdir, new_files):
     """Rewrites NX2 BreRun's prepared-ExeFS fingerprint lists for the files we replaced."""
@@ -445,26 +510,31 @@ def update_brerun_lists(folder, outdir, new_files):
         open(os.path.join(outdir, fn), "wb").write("\n".join(lines).encode())
 
 def main_cli():
-    ap = argparse.ArgumentParser(description="Unofficial Switch 2 / non-contiguous-layout fix for Luminescent Platinum (BD 1.3.0).")
+    ap = argparse.ArgumentParser(description="Unofficial Switch 2 / non-contiguous-layout fix for Luminescent Platinum (BD/SP 1.3.0).")
     ap.add_argument("--exefs", required=True, help="folder with YOUR game's unpacked ExeFS (needs 'main' and 'subsdk0'), e.g. NX2 BreRun's import folder ...nsp.nxbrerun/exefs")
     ap.add_argument("--lumi", required=True, help="the official Luminescent release zip, or the folder you extracted it to")
     ap.add_argument("--out", required=True, help="output folder (created if missing)")
     ap.add_argument("--brerun-prepared", help="optional: NX2 BreRun prepared folder (contains .brerun-exefs-inventory-v1); writes updated fingerprint lists into --out")
-    ap.add_argument("--force", action="store_true", help="continue with untested input versions")
+    ap.add_argument("--force", action="store_true", help="continue with untested input versions, or a game not yet tested on a console")
     a = ap.parse_args()
     print("lumi_switch2_patch %s" % VERSION)
     main_raw = open(os.path.join(a.exefs, "main"), "rb").read()
     s0_raw = open(os.path.join(a.exefs, "subsdk0"), "rb").read()
     main = Nso(main_raw, "main"); s0 = Nso(s0_raw, "subsdk0")
     bid = main.build_id[:16].hex().upper()
-    sub_raw, ips_raw = read_lumi(a.lumi, bid)
+    game = next((g for g in GAMES if g["build_id"] == bid), None)
+    sub_raw, ips_raw = read_lumi(a.lumi, bid, game)
     checks = {"main": main_raw, "subsdk0": s0_raw, "subsdk1": sub_raw, "ips": ips_raw}
-    untested = [k for k, v in checks.items() if sha256(v) != TESTED[k]]
-    if untested:
-        print("WARNING: untested input(s): %s" % ", ".join(untested))
+    known = game is not None and all(sha256(v) == game[k] for k, v in checks.items())
+    if not known:
+        what = [k for k, v in checks.items() if not game or sha256(v) != game[k]]
+        print("WARNING: untested input(s): %s" % ", ".join(what))
         if not a.force: raise SystemExit("Refusing to continue. Use --force to try anyway (at your own risk).")
+    elif not game["console_tested"]:
+        print("Inputs match %s + Luminescent 2.2F, which has not been tested on a console yet." % game["name"])
+        if not a.force: raise SystemExit("Refusing to continue. Use --force to try it anyway (at your own risk).")
     else:
-        print("Inputs match the tested versions (BD 1.3.0 + Luminescent 2.2F).")
+        print("Inputs match the tested versions (%s + Luminescent 2.2F)." % game["name"])
     mod = Nso(sub_raw, "subsdk1")
     mod_text_orig = bytes(mod.segs[0][1])
     main_end = main.mem_end(); sub1_base = main_end + s0.mem_end()
@@ -473,7 +543,8 @@ def main_cli():
     if key_main == key_mod: raise SystemExit("cannot tell main and the mod apart")
     print("Rewriting the mod ...")
     r1 = patch_mod(mod, sub1_base, key_main)
-    print("  %d jumps into the game (%d functions), %d stored pointers" % (r1["jumps"], r1["targets"], r1["fixups"]))
+    print("  %d jumps into the game (%d functions), %d stored pointers%s" % (r1["jumps"], r1["targets"], r1["fixups"],
+          ", compact stubs" if r1["compact"] else ""))
     print("Rewriting the game's code patch ...")
     r2 = patch_main(main, parse_ips(ips_raw), mod_text_orig, main_end, sub1_base, key_mod, r1["fixtbl"], r1["fixups"])
     print("  %d jumps into the mod routed (%d stubs), %d switched off directly" % (r2["routed"], r2["stubs"], r2["disabled"]))
@@ -488,6 +559,14 @@ def main_cli():
     print("Done:")
     print("  exefs/main     %d bytes  sha256 %s" % (len(out_main), sha256(out_main)))
     print("  exefs/subsdk1  %d bytes  sha256 %s" % (len(out_mod), sha256(out_mod)))
+    if known:
+        if sha256(out_main) == game["out_main"] and sha256(out_mod) == game["out_subsdk1"]:
+            print("Result is identical to the %s build." % ("tested" if game["console_tested"] else "expected"))
+        elif _lz4block is None:
+            print("(Built with the slower built-in compressor, so the files differ from the reference build;")
+            print(" they decode to exactly the same code and data.)")
+        else:
+            print("WARNING: the result differs from the reference build. Please report this.")
 
 if __name__ == "__main__":
     main_cli()

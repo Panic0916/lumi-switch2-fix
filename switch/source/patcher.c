@@ -11,12 +11,29 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *const TESTED_MAIN = "9c6b1d847d8fb3a1946b80539de7f0326108568194400044606f4affb5f0a677";
-const char *const TESTED_SUBSDK0 = "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2";
-const char *const TESTED_SUBSDK1 = "9c8a9786e09bef72797cd374296aa633ed2bd6134519bf6a633e2c932d6e4e8a";
-const char *const TESTED_IPS = "f4fe05e206348f8e13c80f0d23539dd1d6952da8036d32a0fcabf4daa78f4f50";
-const char *const TESTED_OUT_MAIN = "67df39e4a633913cf65ec615694a590f53ab5419f7d080ac0288494d6b4c079e";
-const char *const TESTED_OUT_SUBSDK1 = "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054";
+const LumiGame LUMI_GAMES[] = {
+    {"Brilliant Diamond 1.3.0", "94CEAE325C205C4B9D6F7235552F28FD", "0100000011D90000",
+     "9c6b1d847d8fb3a1946b80539de7f0326108568194400044606f4affb5f0a677",
+     "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2",
+     "9c8a9786e09bef72797cd374296aa633ed2bd6134519bf6a633e2c932d6e4e8a",
+     "f4fe05e206348f8e13c80f0d23539dd1d6952da8036d32a0fcabf4daa78f4f50",
+     "67df39e4a633913cf65ec615694a590f53ab5419f7d080ac0288494d6b4c079e",
+     "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054", 1},
+    {"Shining Pearl 1.3.0", "38F59CBDA2EB9C44B72F94C4D25935A2", "010018E011D92000",
+     "db3b38289975377eae2df2afae24d2e1802d2cbc5af6ec029ed72d1f1cd87c03",
+     "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2",
+     "9c1e50b7a85821efb7dfba186ee768ffbb49720f14ba244345dac3981663e4b4",
+     "51caad670a838136dd6f221d95364e9e0110374fdd47e1c5bbfbf08f932d14d2",
+     "7e90e7c1a855f764bf65b04371f2e06e3a2378cd4467b7ba31cf2d1e291faeb9",
+     "3dc576a5e4fbd9de94ba11f26d674c4c868e25b06360410a6d7479f5b8920efb", 0},
+};
+const int LUMI_NGAMES = (int)(sizeof LUMI_GAMES / sizeof LUMI_GAMES[0]);
+
+const LumiGame *lumi_find_game(const char *build_id) {
+    for (int i = 0; i < LUMI_NGAMES; i++)
+        if (!strcmp(LUMI_GAMES[i].build_id, build_id)) return &LUMI_GAMES[i];
+    return NULL;
+}
 
 /* Progress hook added to the vendored lz4hc.c (it does not change the output). */
 extern void (*LZ4HC_progress_cb)(size_t pos);
@@ -258,6 +275,15 @@ static uint32_t strx_reg(int t, int n, int m) { return 0xF8206800u | (m << 16) |
 static uint32_t ldpw(int t1, int t2, int n, int off) { return 0x29400000u | (((off / 4) & 0x7F) << 15) | (t2 << 10) | (n << 5) | t1; }
 static uint32_t ldpw_post(int t1, int t2, int n, int off) { return 0x28C00000u | (((off / 4) & 0x7F) << 15) | (t2 << 10) | (n << 5) | t1; }
 
+static uint32_t ldur_w_m4(int t, int n) { return 0xB85FC000u | (n << 5) | t; }   /* ldur wT, [xN, #-4] */
+static uint32_t sbfiz_x_2_26(int d, int n) { return 0x937E6400u | (n << 5) | d; } /* sbfiz xD, xN, #2, #26 */
+static uint32_t lsr2(int d, int n) { return 0xD342FC00u | (n << 5) | d; }        /* lsr xD, xN, #2 */
+static uint32_t adr_(int64_t pc, int d, int64_t target) {
+    int64_t imm = target - pc;
+    if (imm < -(1 << 20) || imm >= (1 << 20)) fail("adr out of range");
+    return 0x10000000u | ((uint32_t)(imm & 3) << 29) | ((uint32_t)((imm >> 2) & 0x7FFFF) << 5) | d;
+}
+
 typedef struct {
     uint32_t code[128];
     int n;
@@ -451,14 +477,33 @@ typedef struct {
     uint32_t w;
 } Site;
 
+typedef struct {
+    int64_t mt;
+    int idx;
+} TIdx;
+
+static int cmp_tidx(const void *x, const void *y) {
+    int64_t a = ((const TIdx *)x)->mt, b = ((const TIdx *)y)->mt;
+    return a < b ? -1 : a > b;
+}
+
 /* Patcher-owned allocations, freed by lumi_patch whether or not it succeeds. */
 static struct {
     Nso main, s0, mod;
     uint8_t *mod_text_orig;
     Site *sites;
-    int64_t *targets, *stub_at;
+    int64_t *targets, *stub_at, *table;
+    TIdx *order;
+    uint8_t *has_b;
     Words ips, extra;
 } G;
+
+static int target_index(int64_t mt, size_t ntg) {
+    TIdx key = {mt, 0};
+    TIdx *f = bsearch(&key, G.order, ntg, sizeof(TIdx), cmp_tidx);
+    if (!f) fail("internal: unknown target");
+    return f->idx;
+}
 
 static void seg_append(Seg *s, const void *p, size_t n, const char *what) {
     if (s->len + n > s->cap) fail("not enough spare space %s", what);
@@ -525,6 +570,7 @@ static ModResult patch_mod(Nso *mod, int64_t sub1_base, uint64_t key_main) {
             if (t < 0 || t >= memend) { G.sites[nsites].pc = pc; G.sites[nsites].w = w; G.sites[nsites].mt = t + sub1_base; nsites++; }
         }
     }
+    /* unique targets, sorted */
     G.targets = xmalloc(sizeof(int64_t) * (nsites + 1));
     size_t ntg = 0;
     for (size_t i = 0; i < nsites; i++) G.targets[i] = G.sites[i].mt;
@@ -533,12 +579,45 @@ static ModResult patch_mod(Nso *mod, int64_t sub1_base, uint64_t key_main) {
         if (!ntg || G.targets[ntg - 1] != G.targets[i]) G.targets[ntg++] = G.targets[i];
     if (ntg > 0xFFFF) { free(fix); fail("too many targets"); }
 
+    /* Compact layout, only when the normal one doesn't fit (e.g. Shining Pearl): targets reached
+     * by BL get 4-byte stubs and come first in the jump table. */
+    Asm a;
+    walker_mod(&a, n, 0, key_main, 0);
+    int walker_len = a.n;
+    int compact = n + 4 * (int64_t)walker_len + 8 * (int64_t)ntg > (int64_t)ro_mo;
+    size_t nbl = 0;
+    G.order = xmalloc(sizeof(TIdx) * (ntg + 1)); /* (target, index), sorted by target */
+    G.table = xmalloc(sizeof(int64_t) * (ntg + 1)); /* targets in jump-table order */
+    G.has_b = xmalloc(ntg + 1);
+    if (!compact) {
+        for (size_t i = 0; i < ntg; i++) { G.table[i] = G.targets[i]; G.order[i].mt = G.targets[i]; G.order[i].idx = (int)i; }
+    } else {
+        /* BL targets first (sorted), then the rest (sorted) */
+        uint8_t *is_bl = xmalloc(ntg + 1);
+        for (size_t i = 0; i < nsites; i++)
+            if ((G.sites[i].w >> 26) == 0x25) {
+                int64_t *f = bsearch(&G.sites[i].mt, G.targets, ntg, sizeof(int64_t), cmp_i64);
+                is_bl[f - G.targets] = 1;
+            }
+        size_t k = 0;
+        for (size_t i = 0; i < ntg; i++)
+            if (is_bl[i]) G.table[k++] = G.targets[i];
+        nbl = k;
+        for (size_t i = 0; i < ntg; i++)
+            if (!is_bl[i]) G.table[k++] = G.targets[i];
+        free(is_bl);
+        for (size_t i = 0; i < ntg; i++) { G.order[i].mt = G.table[i]; G.order[i].idx = (int)i; }
+        qsort(G.order, ntg, sizeof(TIdx), cmp_tidx);
+    }
+    for (size_t i = 0; i < nsites; i++)
+        if ((G.sites[i].w >> 26) == 0x05) G.has_b[target_index(G.sites[i].mt, ntg)] = 1;
+
     size_t tbl_off = (ro->len + 3) & ~(size_t)3;
     uint64_t tbl = ro_mo + tbl_off;
     seg_pad(ro, tbl_off, ro_msg);
     for (size_t i = 0; i < ntg; i++) {
-        if (G.targets[i] < 0 || G.targets[i] > 0xFFFFFFFFLL) { free(fix); fail("jump target out of range"); }
-        seg_append32(ro, (uint32_t)G.targets[i], ro_msg);
+        if (G.table[i] < 0 || G.table[i] > 0xFFFFFFFFLL) { free(fix); fail("jump target out of range"); }
+        seg_append32(ro, (uint32_t)G.table[i], ro_msg);
     }
     size_t fix_off = (ro->len + 7) & ~(size_t)7;
     res.fixtbl = ro_mo + fix_off;
@@ -547,27 +626,63 @@ static ModResult patch_mod(Nso *mod, int64_t sub1_base, uint64_t key_main) {
     free(fix);
     if (ro_mo + ro->len > d_mo) fail("not enough spare space %s", ro_msg);
 
-    Asm a;
-    walker_mod(&a, n, m0.module_object, key_main, (int64_t)tbl);
-    for (int i = 0; i < a.n; i++) seg_append32(text, a.code[i], tx_msg);
     G.stub_at = xmalloc(sizeof(int64_t) * (ntg + 1));
-    for (size_t i = 0; i < ntg; i++) {
-        int64_t s = (int64_t)text->len;
-        G.stub_at[i] = s;
-        seg_append32(text, movz(16, i, 0), tx_msg);
-        seg_append32(text, b_(s + 4, n), tx_msg);
+    int64_t entry = n, wbase = n, bl_stubs = 0;
+    if (!compact) {
+        walker_mod(&a, n, m0.module_object, key_main, (int64_t)tbl);
+        for (int i = 0; i < a.n; i++) seg_append32(text, a.code[i], tx_msg);
+        for (size_t i = 0; i < ntg; i++) {
+            int64_t s = (int64_t)text->len;
+            G.stub_at[i] = s;
+            seg_append32(text, movz(16, i, 0), tx_msg);
+            seg_append32(text, b_(s + 4, n), tx_msg);
+        }
+    } else {
+        /* Entry for the 4-byte BL stubs ("b entry"). The BL site left its return address in x30, so
+         * the instruction before it is the "bl stub" that got here: its offset gives the stub, and the
+         * stub's position gives the index. Uses only x16/x17, then falls through into the walker. */
+        wbase = n + 4 * 6;
+        bl_stubs = wbase + 4 * (int64_t)walker_len;
+        seg_append32(text, ldur_w_m4(16, 30), tx_msg);
+        seg_append32(text, sbfiz_x_2_26(16, 16), tx_msg);
+        seg_append32(text, addr_(16, 16, 30), tx_msg);
+        seg_append32(text, adr_(entry + 12, 17, bl_stubs + 4), tx_msg);
+        seg_append32(text, subr(16, 16, 17), tx_msg);
+        seg_append32(text, lsr2(16, 16), tx_msg);
+        walker_mod(&a, wbase, m0.module_object, key_main, (int64_t)tbl);
+        for (int i = 0; i < a.n; i++) seg_append32(text, a.code[i], tx_msg);
+        for (size_t i = 0; i < nbl; i++) {
+            int64_t s = (int64_t)text->len;
+            if (s != bl_stubs + 4 * (int64_t)i) fail("internal: stub layout");
+            seg_append32(text, b_(s, entry), tx_msg);
+        }
+        for (size_t i = 0; i < ntg; i++) {
+            G.stub_at[i] = -1;
+            if (!G.has_b[i]) continue;
+            int64_t s = (int64_t)text->len;
+            G.stub_at[i] = s;
+            seg_append32(text, movz(16, i, 0), tx_msg);
+            seg_append32(text, b_(s + 4, wbase), tx_msg);
+        }
     }
     if (text->len > ro_mo) fail("not enough spare space %s", tx_msg);
     for (size_t i = 0; i < nsites; i++) {
-        int64_t *f = bsearch(&G.sites[i].mt, G.targets, ntg, sizeof(int64_t), cmp_i64);
-        int64_t s = G.stub_at[f - G.targets];
-        uint32_t nw = (G.sites[i].w >> 26) == 0x25 ? bl_(G.sites[i].pc, s) : b_(G.sites[i].pc, s);
-        wr32(text->d + G.sites[i].pc, nw);
+        int idx = target_index(G.sites[i].mt, ntg);
+        int is_bl = (G.sites[i].w >> 26) == 0x25;
+        int64_t s = (compact && is_bl) ? bl_stubs + 4 * (int64_t)idx : G.stub_at[idx];
+        if (s < 0) fail("internal: missing stub");
+        wr32(text->d + G.sites[i].pc, is_bl ? bl_(G.sites[i].pc, s) : b_(G.sites[i].pc, s));
     }
-    /* verify */
+    /* verify: follow each rewritten jump to its stub and check that the stub selects the right target */
     for (size_t i = 0; i < nsites; i++) {
         int64_t s = branch_target(G.sites[i].pc, rd32(text->d + G.sites[i].pc));
-        uint32_t idx = (rd32(text->d + s) >> 5) & 0xFFFF;
+        uint32_t sw = rd32(text->d + s), idx;
+        if (compact && (G.sites[i].w >> 26) == 0x25) {
+            if (sw != b_(s, entry) || (s - bl_stubs) % 4) fail("internal: verification failed");
+            idx = (uint32_t)((s - bl_stubs) / 4);
+        } else {
+            idx = (sw >> 5) & 0xFFFF;
+        }
         if (rd32(ro->d + tbl_off + 4 * idx) != (uint32_t)G.sites[i].mt) fail("internal: verification failed");
     }
     res.jumps = (int)nsites;
@@ -674,6 +789,9 @@ static void cleanup(void) {
     free(G.sites);
     free(G.targets);
     free(G.stub_at);
+    free(G.table);
+    free(G.order);
+    free(G.has_b);
     free(G.ips.w);
     free(G.extra.w);
     memset(&G, 0, sizeof G);

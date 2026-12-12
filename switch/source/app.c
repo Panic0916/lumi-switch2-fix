@@ -196,8 +196,24 @@ static void find_lumi(const char *dir, int depth, List *subs, List *ipss) {
     closedir(d);
 }
 
-/* Looks for NX2 BreRun import folders (<game file>.nxbrerun/exefs/main) whose main has build_id. */
-static void find_game(const char *dir, int depth, const char *build_id, List *out) {
+/* NX2 BreRun import folders (<game file>.nxbrerun/exefs/main), with their mains' build IDs. */
+typedef struct {
+    char path[MAXC][PATHLEN];
+    char bid[MAXC][33];
+    int n;
+} GameDirs;
+
+static void add_game_dir(GameDirs *g, const char *exefs) {
+    char m[PATHLEN], bid[33];
+    uint8_t hdr[0x100];
+    snprintf(m, sizeof m, "%s/main", exefs);
+    if (g->n >= MAXC || read_head(m, hdr, sizeof hdr) || lumi_build_id(hdr, sizeof hdr, bid)) return;
+    snprintf(g->path[g->n], PATHLEN, "%s", exefs);
+    memcpy(g->bid[g->n], bid, 33);
+    g->n++;
+}
+
+static void find_games(const char *dir, int depth, GameDirs *out) {
     DIR *d = opendir(dir);
     struct dirent *e;
     if (!d) return;
@@ -207,21 +223,32 @@ static void find_game(const char *dir, int depth, const char *build_id, List *ou
         join(p, dir, e->d_name);
         if (!is_dir(p)) continue;
         if (ends_with_ci(e->d_name, ".nxbrerun")) {
-            uint8_t hdr[0x100];
-            char bid[33];
-            snprintf(m, sizeof m, "%s/exefs/main", p);
-            if (read_head(m, hdr, sizeof hdr) == 0 && lumi_build_id(hdr, sizeof hdr, bid) == 0 && !strcasecmp(bid, build_id)) {
-                snprintf(m, sizeof m, "%s/exefs", p);
-                list_add(out, m);
-            }
+            snprintf(m, sizeof m, "%s/exefs", p);
+            add_game_dir(out, m);
         } else if (depth > 0) {
-            find_game(p, depth - 1, build_id, out);
+            find_games(p, depth - 1, out);
         }
     }
     closedir(d);
 }
 
-static void find_prepared(List *out) {
+/* Finds a title ID like [010018E011D92000] in a path (BreRun keeps the game file's name). */
+static int title_from_path(const char *path, char out[17]) {
+    for (const char *p = strchr(path, '['); p; p = strchr(p + 1, '[')) {
+        int ok = 1;
+        for (int i = 1; i <= 16; i++)
+            if (!isxdigit((unsigned char)p[i])) { ok = 0; break; }
+        if (ok && p[17] == ']') {
+            for (int i = 0; i < 16; i++) out[i] = (char)toupper((unsigned char)p[1 + i]);
+            out[16] = 0;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+/* BreRun's prepared folders for the title (or for BD and SP if the title isn't known). */
+static void find_prepared(const char *title, List *out) {
     char base[PATHLEN];
     DIR *d;
     struct dirent *e;
@@ -230,8 +257,12 @@ static void find_prepared(List *out) {
     while ((e = readdir(d))) {
         char p[PATHLEN], f1[PATHLEN], f2[PATHLEN];
         int ok = 0;
-        for (size_t i = 0; i < sizeof TITLE_PREFIXES / sizeof *TITLE_PREFIXES; i++)
-            if (!strncasecmp(e->d_name, TITLE_PREFIXES[i], strlen(TITLE_PREFIXES[i]))) ok = 1;
+        if (title) {
+            ok = !strncasecmp(e->d_name, title, 16) && e->d_name[16] == '-';
+        } else {
+            for (size_t i = 0; i < sizeof TITLE_PREFIXES / sizeof *TITLE_PREFIXES; i++)
+                if (!strncasecmp(e->d_name, TITLE_PREFIXES[i], strlen(TITLE_PREFIXES[i]))) ok = 1;
+        }
         if (!ok) continue;
         snprintf(p, sizeof p, "%s/%s", base, e->d_name);
         snprintf(f1, sizeof f1, "%s/.brerun-exefs-inventory-v1", p);
@@ -241,12 +272,12 @@ static void find_prepared(List *out) {
     closedir(d);
 }
 
-static int has_romfs_pack(void) {
+static int has_romfs_pack(const char *title) {
     char base[PATHLEN];
     DIR *d;
     struct dirent *e;
     int found = 0;
-    snprintf(base, sizeof base, "%s/switch/nx2-brerun/contents/0100000011D90000/mods", g_root);
+    snprintf(base, sizeof base, "%s/switch/nx2-brerun/contents/%s/mods", g_root, title);
     if (!(d = opendir(base))) return 0;
     while (!found && (e = readdir(d))) {
         char p[PATHLEN];
@@ -256,6 +287,19 @@ static int has_romfs_pack(void) {
     }
     closedir(d);
     return found;
+}
+
+static void dirname_of(const char *path, char *out) {
+    snprintf(out, PATHLEN, "%s", path);
+    char *s = strrchr(out, '/');
+    if (s) *s = 0;
+}
+
+static void ips_build_id(const char *path, char out[33]) {
+    const char *nm = strrchr(path, '/');
+    nm = nm ? nm + 1 : path;
+    for (int i = 0; i < 32; i++) out[i] = (char)toupper((unsigned char)nm[i]);
+    out[32] = 0;
 }
 
 /* Picks one entry: the first whose hash is `tested`, else the only one, else asks. */
@@ -306,17 +350,19 @@ static void fail_msg(const char *msg) {
 }
 
 static void print_lumi_help(void) {
-    ui_printf("\nCopy these two files from the official Luminescent Platinum 2.2F release\n"
-              "(the BD version) to " C_CYAN "/switch/lumi-switch2-fix/lumi/" C_RESET " on your SD card:\n"
-              "  - exefs/subsdk1\n"
-              "  - the .ips file named 94CEAE325C205C4B9D6F7235552F28FD.ips\n"
-              "Keep subsdk1 inside a folder called exefs, e.g.\n"
-              "  /switch/lumi-switch2-fix/lumi/exefs/subsdk1\n");
+    ui_printf("\nFrom the official Luminescent Platinum 2.2F release (the BD or SP version),\n"
+              "copy its whole " C_CYAN "exefs" C_RESET " folder to your SD card:\n"
+              "  Brilliant Diamond:  /switch/lumi-switch2-fix/lumi/BD/exefs/\n"
+              "  Shining Pearl:      /switch/lumi-switch2-fix/lumi/SP/exefs/\n"
+              "The app needs the subsdk1 and the .ips file in it.\n");
 }
+
+static const char *game_name(const LumiGame *g, const char *bid) { return g ? g->name : bid; }
 
 int app_run(const char *root) {
     char err[256], p[PATHLEN];
-    List subs = {0}, ipss = {0}, games = {0}, preps = {0};
+    List subs = {0}, ipss = {0}, preps = {0};
+    GameDirs games = {0};
     Buf main_raw = {0}, s0_raw = {0}, sub_raw = {0}, ips_raw = {0};
     Buf out_main = {0}, out_mod = {0}, inv_in = {0}, con_in = {0}, inv_out = {0}, con_out = {0};
     int rc = -1;
@@ -327,66 +373,109 @@ int app_run(const char *root) {
     ui_printf("Looking for files on the SD card ...\n");
     ui_flush();
 
-    /* 1. Luminescent's subsdk1 + .ips */
+    /* 1. Luminescent's subsdk1 + .ips files */
     snprintf(p, sizeof p, "%s/switch/lumi-switch2-fix/lumi", root);
     find_lumi(p, 6, &subs, &ipss);
     snprintf(p, sizeof p, "%s/switch/nx2-brerun/contents", root);
     find_lumi(p, 5, &subs, &ipss);
-    int isub = pick("Luminescent subsdk1", &subs, TESTED_SUBSDK1);
-    int iips = isub == -2 ? -2 : pick("Luminescent .ips patch", &ipss, TESTED_IPS);
-    if (isub == -2 || iips == -2) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
-    if (isub < 0 || iips < 0) {
-        fail_msg(isub < 0 && iips < 0 ? "Luminescent's exefs/subsdk1 and .ips were not found."
-                 : isub < 0 ? "Luminescent's exefs/subsdk1 was not found." : "Luminescent's .ips patch was not found.");
+    if (!ipss.n || !subs.n) {
+        fail_msg(!ipss.n && !subs.n ? "Luminescent's exefs/subsdk1 and .ips were not found."
+                 : !subs.n ? "Luminescent's exefs/subsdk1 was not found." : "Luminescent's .ips patch was not found.");
         print_lumi_help();
         goto done;
     }
-    char build_id[33];
-    {
-        const char *nm = strrchr(ipss.path[iips], '/') + 1;
-        memcpy(build_id, nm, 32);
-        build_id[32] = 0;
-        for (int i = 0; i < 32; i++) build_id[i] = (char)toupper((unsigned char)build_id[i]);
-    }
 
-    /* 2. the game's main + subsdk0 (NX2 BreRun import folder, or a manual copy) */
+    /* 2. the games imported in NX2 BreRun (or a manual copy of main + subsdk0) */
     snprintf(p, sizeof p, "%s/", root);
-    find_game(p, 3, build_id, &games);
-    snprintf(p, sizeof p, "%s/switch/lumi-switch2-fix/game/main", root);
-    if (is_file(p)) {
-        uint8_t hdr[0x100];
-        char bid[33];
-        if (read_head(p, hdr, sizeof hdr) == 0 && lumi_build_id(hdr, sizeof hdr, bid) == 0 && !strcmp(bid, build_id)) {
-            snprintf(p, sizeof p, "%s/switch/lumi-switch2-fix/game", root);
-            list_add(&games, p);
+    find_games(p, 3, &games);
+    snprintf(p, sizeof p, "%s/switch/lumi-switch2-fix/game", root);
+    if (is_dir(p)) add_game_dir(&games, p);
+
+    /* 3. pair each game with a Luminescent .ips for its build ID */
+    int opt_ips[MAXC], opt_game[MAXC], nopt = 0;
+    for (int j = 0; j < games.n && nopt < MAXC; j++) {
+        const LumiGame *g = lumi_find_game(games.bid[j]);
+        int best = -1;
+        for (int i = 0; i < ipss.n; i++) {
+            char bid[33];
+            ips_build_id(ipss.path[i], bid);
+            if (strcmp(bid, games.bid[j])) continue;
+            if (best < 0) best = i;
+            if (g) {
+                char h[65];
+                file_hash(ipss.path[i], h);
+                if (!strcmp(h, g->ips)) { best = i; break; }
+            }
         }
+        if (best >= 0) { opt_ips[nopt] = best; opt_game[nopt] = j; nopt++; }
     }
-    int igame;
-    {
-        List mains = {0};
-        for (int i = 0; i < games.n; i++) {
-            snprintf(p, sizeof p, "%s/main", games.path[i]);
-            list_add(&mains, p);
+    if (!nopt) {
+        fail_msg("None of your imported games matches the Luminescent files found.");
+        ui_printf("\nLuminescent files were found for:\n");
+        for (int i = 0; i < ipss.n; i++) {
+            char bid[33];
+            ips_build_id(ipss.path[i], bid);
+            ui_printf("  %s\n", game_name(lumi_find_game(bid), bid));
         }
-        igame = pick("copy of the game", &mains, TESTED_MAIN);
-    }
-    if (igame == -2) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
-    if (igame < 0) {
-        fail_msg("Your Brilliant Diamond 1.3.0 game files were not found.");
-        ui_printf("\nImport the game in NX2 BreRun together with the 1.3.0 update, and launch the\n"
-                  "plain game once. (Looking for a <game>.nxbrerun/exefs/main with build ID\n%s.)\n", build_id);
+        ui_printf("\nImport that game in NX2 BreRun together with the 1.3.0 update, and launch the\n"
+                  "plain game once. (BreRun puts it in a <game file>.nxbrerun folder.)\n");
         goto done;
     }
-    const char *gdir = games.path[igame];
+    int sel = 0;
+    if (nopt > 1) {
+        static char labels[MAXC][PATHLEN];
+        const char *items[MAXC];
+        for (int k = 0; k < nopt; k++) {
+            int j = opt_game[k];
+            snprintf(labels[k], PATHLEN, "%s  (%s)", game_name(lumi_find_game(games.bid[j]), games.bid[j]), rel(games.path[j]));
+            items[k] = labels[k];
+        }
+        sel = ui_choose("Which game do you want to patch?", items, nopt);
+        if (sel < 0) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
+    }
+    const char *gdir = games.path[opt_game[sel]];
+    const char *ipspath = ipss.path[opt_ips[sel]];
+    char build_id[33];
+    memcpy(build_id, games.bid[opt_game[sel]], 33);
+    const LumiGame *game = lumi_find_game(build_id);
 
-    /* 3. NX2 BreRun's prepared folder */
-    find_prepared(&preps);
+    /* 4. the subsdk1 that belongs with that .ips: next to it (or in an exefs folder beside it),
+     *    else the one this app knows for the game, else the only one, else ask */
+    int isub = -1;
+    {
+        char idir[PATHLEN], idir_exefs[PATHLEN];
+        dirname_of(ipspath, idir);
+        snprintf(idir_exefs, sizeof idir_exefs, "%s/exefs", idir);
+        for (int i = 0; i < subs.n && isub < 0; i++) {
+            char sd[PATHLEN];
+            dirname_of(subs.path[i], sd);
+            if (!strcmp(sd, idir) || !strcmp(sd, idir_exefs)) isub = i;
+        }
+        for (int i = 0; i < subs.n && isub < 0 && game; i++) {
+            char h[65];
+            file_hash(subs.path[i], h);
+            if (!strcmp(h, game->subsdk1)) isub = i;
+        }
+        if (isub < 0 && subs.n == 1) isub = 0;
+        if (isub < 0) {
+            const char *items[MAXC];
+            for (int i = 0; i < subs.n; i++) items[i] = rel(subs.path[i]);
+            isub = ui_choose("Which Luminescent subsdk1 belongs to this game?", items, subs.n);
+            if (isub < 0) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
+        }
+    }
+
+    /* 5. NX2 BreRun's prepared folder for that game */
+    char title[17] = "";
+    if (game) snprintf(title, sizeof title, "%s", game->title_id);
+    else title_from_path(gdir, title);
+    find_prepared(title[0] ? title : NULL, &preps);
     int iprep = pick("NX2 BreRun prepared folder", &preps, NULL);
     if (iprep == -2) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
     if (iprep < 0) {
         fail_msg("NX2 BreRun's prepared folder for the game was not found.");
         ui_printf("\nLaunch the plain game once from NX2 BreRun so it prepares it, then run this\n"
-                  "app again. (Looking in /nx2-brerun/native-switch/.)\n");
+                  "app again. (Looking in /nx2-brerun/native-switch/%s%s.)\n", title[0] ? title : "", title[0] ? "-..." : "");
         goto done;
     }
     const char *prep = preps.path[iprep];
@@ -395,48 +484,56 @@ int app_run(const char *root) {
     snprintf(s0path, sizeof s0path, "%s/subsdk0", gdir);
     if (!is_file(s0path)) snprintf(s0path, sizeof s0path, "%s/exefs/subsdk0", prep);
 
-    ui_printf("\n  Game:          %s\n", rel(gdir));
+    ui_printf("\n  Game:          %s\n", game_name(game, build_id));
+    ui_printf("                 %s\n", rel(gdir));
     ui_printf("  Luminescent:   %s\n", rel(subs.path[isub]));
-    ui_printf("                 %s\n", rel(ipss.path[iips]));
+    ui_printf("                 %s\n", rel(ipspath));
     ui_printf("  Install into:  %s\n", rel(prep));
-    if (!has_romfs_pack())
+    if (title[0] && !has_romfs_pack(title))
         ui_printf(C_YELLOW "\n  Note: Luminescent's romfs mod pack was not found in\n"
-                  "  /switch/nx2-brerun/contents/0100000011D90000/mods/. Install it too (see the\n"
-                  "  README), or the game will start without Luminescent's data." C_RESET "\n");
+                  "  /switch/nx2-brerun/contents/%s/mods/. Install it too (see the\n"
+                  "  README), or the game will start without Luminescent's data." C_RESET "\n", title);
     ui_printf("\n");
     if (!ui_confirm("Patch and install?", 0)) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
 
-    /* 4. load + check */
+    /* 6. load + check */
     ui_printf("\nLoading files ...\n");
     ui_flush();
     snprintf(p, sizeof p, "%s/main", gdir);
     if (read_file(p, &main_raw) || read_file(s0path, &s0_raw) || read_file(subs.path[isub], &sub_raw) ||
-        read_file(ipss.path[iips], &ips_raw)) {
+        read_file(ipspath, &ips_raw)) {
         fail_msg("Could not read one of the input files (or not enough memory).");
         goto done;
     }
     {
         char h[4][65];
         const char *names[4] = {"main", "subsdk0", "subsdk1", ".ips"};
-        const char *want[4] = {TESTED_MAIN, TESTED_SUBSDK0, TESTED_SUBSDK1, TESTED_IPS};
+        const char *want[4] = {game ? game->main : "", game ? game->subsdk0 : "", game ? game->subsdk1 : "",
+                               game ? game->ips : ""};
         const Buf *bufs[4] = {&main_raw, &s0_raw, &sub_raw, &ips_raw};
-        int untested = 0;
+        int known = game != NULL;
         for (int i = 0; i < 4; i++) {
             sha256_hex(bufs[i]->data, bufs[i]->size, h[i]);
             if (strcmp(h[i], want[i])) {
-                if (!untested) ui_printf(C_YELLOW "\nWARNING: these files don't match the tested versions:" C_RESET "\n");
-                ui_printf(C_YELLOW "  %s" C_RESET "\n", names[i]);
-                untested = 1;
+                if (known) ui_printf(C_YELLOW "\nWARNING: these files don't match the versions this app knows:" C_RESET "\n");
+                if (game) ui_printf(C_YELLOW "  %s" C_RESET "\n", names[i]);
+                known = 0;
             }
         }
-        if (untested) {
-            ui_printf("Only Brilliant Diamond 1.3.0 + Luminescent 2.2F has been tested.\n");
+        if (!known) {
+            if (!game) ui_printf(C_YELLOW "\nWARNING: this app doesn't know this game or version." C_RESET "\n");
+            ui_printf("Brilliant Diamond 1.3.0 + Luminescent 2.2F is tested; Shining Pearl 1.3.0 is\n"
+                      "supported. Other versions might not work.\n");
             if (!ui_confirm("Try anyway, at your own risk?", 1)) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
+        } else if (!game->console_tested) {
+            ui_printf(C_YELLOW "\nThese files match %s + Luminescent 2.2F, but this game hasn't\n"
+                      "been tested on a console yet. Back up your saves." C_RESET "\n", game->name);
+            if (!ui_confirm("Try it?", 1)) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
         } else {
-            ui_printf(C_GREEN "Inputs match the tested versions (BD 1.3.0 + Luminescent 2.2F)." C_RESET "\n");
+            ui_printf(C_GREEN "Inputs match the tested versions (%s + Luminescent 2.2F)." C_RESET "\n", game->name);
         }
 
-        /* 5. patch */
+        /* 7. patch */
         LumiStats st;
         g_last_pct = -1;
         int prc = lumi_patch(&main_raw, &s0_raw, &sub_raw, &ips_raw, &out_main, &out_mod, &st, log_cb, progress_cb, err,
@@ -454,17 +551,18 @@ int app_run(const char *root) {
         char om[65], os[65];
         sha256_hex(out_main.data, out_main.size, om);
         sha256_hex(out_mod.data, out_mod.size, os);
-        if (!untested) {
-            if (strcmp(om, TESTED_OUT_MAIN) || strcmp(os, TESTED_OUT_SUBSDK1)) {
-                fail_msg("The result doesn't match the tested build. Nothing was changed.\n"
+        if (known) {
+            if (strcmp(om, game->out_main) || strcmp(os, game->out_subsdk1)) {
+                fail_msg("The result doesn't match the expected build. Nothing was changed.\n"
                          "Please report this on GitHub.");
                 goto done;
             }
-            ui_printf(C_GREEN "Result is identical to the build tested on a Switch 2." C_RESET "\n");
+            ui_printf(C_GREEN "Result is identical to the %s." C_RESET "\n",
+                      game->console_tested ? "build tested on a Switch 2" : "expected build");
         }
     }
 
-    /* 6. BreRun fingerprint lists */
+    /* 8. BreRun fingerprint lists */
     {
         char f1[PATHLEN], f2[PATHLEN];
         snprintf(f1, sizeof f1, "%s/.brerun-exefs-inventory-v1", prep);
@@ -477,7 +575,7 @@ int app_run(const char *root) {
         }
     }
 
-    /* 7. back up what will be replaced */
+    /* 9. back up what will be replaced */
     char bdir[PATHLEN];
     {
         time_t t = time(NULL);
@@ -500,7 +598,7 @@ int app_run(const char *root) {
         }
     }
 
-    /* 8. install */
+    /* 10. install */
     ui_printf("Installing ...\n");
     ui_flush();
     {
