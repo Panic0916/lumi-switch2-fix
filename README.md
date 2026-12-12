@@ -2,7 +2,7 @@
 
 A small patcher that lets **[Luminescent Platinum](https://luminescent.team/)** (the Brilliant Diamond romhack by Team Luminescent) run on setups that load the game's code differently from a Switch 1. The main example is a **Switch 2 running Switch 1 games through kaiHEN + NX2 BreRun**.
 
-> **New (beta): now works directly on the Switch 2.** The patcher was recently updated to also come as a homebrew app (`lumi-switch2-fix.nro`) that runs straight from the homebrew menu on your Switch 2 — no PC or Python needed. It finds the files on your SD card, patches them, backs up what it replaces and installs the result. See [Option A](#option-a-on-your-switch-2-homebrew-app-beta).
+> **New: now works directly on the Switch 2.** The patcher was recently updated to also come as a homebrew app (`lumi-switch2-fix.nro`) that runs straight from the homebrew menu on your Switch 2 — no PC or Python needed. It finds the files on your SD card, patches them, backs up what it replaces and installs the result. See [Option A](#option-a-on-your-switch-2-homebrew-app).
 
 > **Unofficial.** This project is not made, endorsed or supported by Team Luminescent, Nintendo, Game Freak, ILCA, or the kaiHEN / NX2 BreRun developers. Please **don't take problems with this patcher to the Luminescent team**. Open an issue here instead.
 
@@ -34,7 +34,7 @@ The walkers preserve every register and the condition flags (except the scratch 
 
 Both versions check every input against the exact files they were tested with, and refuse anything else unless you explicitly confirm (`--force` on PC, the **Y** button in the app).
 
-## Option A: on your Switch 2 (homebrew app, beta)
+## Option A: on your Switch 2 (homebrew app)
 
 1. **Import the game in NX2 BreRun** with the 1.3.0 update. Name the update file after the base game with `.update.nsp` added, for example `Game.nsp` and `Game.nsp.update.nsp`. Check that BreRun shows version 1.3.0. Launch the plain game once so BreRun prepares it.
 2. **Install Luminescent's game data as a mod pack.** The zip is too big for BreRun's ZIP importer, so extract it and copy the `romfs` folder to
@@ -104,7 +104,7 @@ Don't use the app's backup folder (`sdmc:/switch/lumi-switch2-fix/backup/`) to g
 ## Tested configuration
 
 - Switch 2, kaiHEN 20261201.1, NX2 BreRun 0.9.5
-- Patched with the PC version 1.0.0, and with the Switch app 1.1.0-beta (built with libounce 20261127)
+- Patched with the PC version 1.0.0, and with the Switch app 1.1.0 (built with libounce 20261127)
 - Pokémon Brilliant Diamond 1.3.0 (US), Luminescent Platinum 2.2F
 - BreRun Service stand-in **off**. The donor was a different game from the one BreRun was opened from (opened from New Pokémon Snap, donor Super Mario RPG).
 - Tested through the early game: new game, party menu features, Pokémon Center.
@@ -113,7 +113,7 @@ With the stand-in off, the game saves through the donor game's save slot, and Br
 
 ## Limits and warnings
 
-- The Switch app is **new (beta)**. It has been tested on one Switch 2 (see [Tested configuration](#tested-configuration)). Its patching code is a C port of the Python version and produces byte-identical output (checked on a PC, and the app checks again on your console). Please report problems in [Issues](../../issues).
+- The Switch app is new. It has been tested on one Switch 2 (see [Tested configuration](#tested-configuration)). Its patching code is a C port of the Python version and produces byte-identical output (checked on a PC, and the app checks again on your console). Please report problems in [Issues](../../issues).
 - Only Brilliant Diamond 1.3.0 + Luminescent 2.2F is tested. Shining Pearl, or other Luminescent versions, may work with `--force` (all values are read from the files), but nobody has tested them yet. Reports are welcome.
 - Only part of the game has been played with this patch. If it crashes somewhere specific, please open an issue saying where.
 - Homebrew and romhacks carry risks. Use your own dumps, stay offline while playing modified games, and keep backups.

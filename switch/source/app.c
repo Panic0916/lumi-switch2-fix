@@ -520,7 +520,7 @@ int app_run(const char *root) {
             if (replace_file(f, outs[i].data, &what, &e)) goto write_failed;
         }
         /* BreRun lists every file in the folder, so the placeholder and any leftovers from
-         * version 1.1.0-beta's first build (which wrote *.new files) must go. */
+         * early test builds of the app (which wrote *.new files) must go. */
         const char *extra[] = {"exefs/subsdk1.stub", "exefs/main.new", "exefs/subsdk1.new",
                                ".brerun-exefs-inventory-v1.new", ".brerun-exefs-content-v1.new"};
         for (size_t i = 0; i < sizeof extra / sizeof *extra; i++) {

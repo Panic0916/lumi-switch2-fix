@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define LUMI_FIX_VERSION "1.1.0-beta"
+#define LUMI_FIX_VERSION "1.1.0"
 
 typedef struct {
     uint8_t *data;
