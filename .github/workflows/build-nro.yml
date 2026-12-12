@@ -7,36 +7,28 @@ on:
   workflow_dispatch:
 
 env:
-  # kaiHEN's Switch 2 devkit (libounce). Pinned to a known commit of its installer.
-  OUNCE_DEVKIT_COMMIT: 707bcc9f2ce4042bd34eff03b6d3f7eb2670aa2b
+  # kaiHEN's Switch 2 library (libounce), built from source at this release tag.
+  # Building it here, rather than installing packages, avoids devkitPro's package
+  # server, which sometimes refuses downloads from GitHub's build machines (HTTP 403).
+  LIBOUNCE_TAG: "20261127"
 
 jobs:
   nro:
     name: Build lumi-switch2-fix.nro (Switch 2)
     runs-on: ubuntu-latest
-    # The same base image as ouncebrew/ounce-devkit's Dockerfile.
+    # devkitPro's image with devkitA64 and switch-tools; the same base image as
+    # ouncebrew/ounce-devkit's Dockerfile.
     container: devkitpro/devkita64:20260219
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install kaiHEN's Switch 2 devkit
-        # devkitPro's package server sometimes refuses CI downloads for a while (HTTP 403),
-        # so the package steps are retried.
+      - name: Build kaiHEN's Switch 2 library (libounce)
         run: |
-          retry() {
-            for attempt in 1 2 3 4; do
-              "$@" && return 0
-              echo "Attempt $attempt failed; retrying in 60 seconds"
-              sleep 60
-            done
-            return 1
-          }
-          retry dkp-pacman -Sy --noconfirm devkitA64
           apt-get update
-          apt-get install -y --no-install-recommends curl ca-certificates git
-          git clone https://github.com/ouncebrew/ounce-devkit /tmp/ounce-devkit
-          git -C /tmp/ounce-devkit checkout "$OUNCE_DEVKIT_COMMIT"
-          retry sh /tmp/ounce-devkit/install.sh
+          apt-get install -y --no-install-recommends git ca-certificates python3
+          git clone --depth 1 --branch "$LIBOUNCE_TAG" https://github.com/ouncebrew/libounce /tmp/libounce
+          make -C /tmp/libounce -j"$(nproc)"
+          make -C /tmp/libounce install
 
       - name: Build
         run: make -C switch
