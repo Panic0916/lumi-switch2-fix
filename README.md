@@ -104,6 +104,7 @@ Don't use the app's backup folder (`sdmc:/switch/lumi-switch2-fix/backup/`) to g
 ## Tested configuration
 
 - Switch 2, kaiHEN 20261201.1, NX2 BreRun 0.9.5
+- Patched with the PC version 1.0.0, and with the Switch app 1.1.0-beta (built with libounce 20261127)
 - Pokémon Brilliant Diamond 1.3.0 (US), Luminescent Platinum 2.2F
 - BreRun Service stand-in **off**. The donor was a different game from the one BreRun was opened from (opened from New Pokémon Snap, donor Super Mario RPG).
 - Tested through the early game: new game, party menu features, Pokémon Center.
@@ -112,7 +113,7 @@ With the stand-in off, the game saves through the donor game's save slot, and Br
 
 ## Limits and warnings
 
-- The Switch app is **new (beta)**. Its patching code is a C port of the Python version and produces byte-identical output (checked on a PC, and the app checks again on your console), but the app itself has had less testing. Please report problems in [Issues](../../issues).
+- The Switch app is **new (beta)**. It has been tested on one Switch 2 (see [Tested configuration](#tested-configuration)). Its patching code is a C port of the Python version and produces byte-identical output (checked on a PC, and the app checks again on your console). Please report problems in [Issues](../../issues).
 - Only Brilliant Diamond 1.3.0 + Luminescent 2.2F is tested. Shining Pearl, or other Luminescent versions, may work with `--force` (all values are read from the files), but nobody has tested them yet. Reports are welcome.
 - Only part of the game has been played with this patch. If it crashes somewhere specific, please open an issue saying where.
 - Homebrew and romhacks carry risks. Use your own dumps, stay offline while playing modified games, and keep backups.
