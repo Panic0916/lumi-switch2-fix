@@ -1,6 +1,6 @@
 # Third-party notices
 
-This repository does not contain any files from the projects below. The patcher reads the official Luminescent Platinum release that the user supplies and modifies it locally. The modified output stays covered by the original licenses below, and anyone redistributing it must keep these notices.
+Apart from LZ4 (see the end of this file), this repository does not contain any files from the projects below. The patcher reads the official Luminescent Platinum release that the user supplies and modifies it locally. The modified output stays covered by the original licenses below, and anyone redistributing it must keep these notices.
 
 ## Luminescent Platinum (code module, `exefs/subsdk1`)
 
@@ -53,3 +53,33 @@ This patcher does not modify the game data.
 ## Trademarks
 
 Pokémon and Brilliant Diamond are trademarks of Nintendo, Creatures Inc. and GAME FREAK inc. This project is not affiliated with or endorsed by them.
+
+## Included in the Switch app
+
+### LZ4 (`switch/lz4/`)
+
+The files in `switch/lz4/` are unmodified copies of LZ4 v1.9.4 (`lib/lz4.c`, `lz4.h`, `lz4hc.c`, `lz4hc.h`) from <https://github.com/lz4/lz4>. They are compiled into `lumi-switch2-fix.nro`.
+
+LZ4 Library
+Copyright (c) 2011-2020, Yann Collet
+All rights reserved.
+
+Licensed under the BSD 2-Clause License. The full license text is in [switch/lz4/LICENSE](switch/lz4/LICENSE).
+
+### libnx
+
+`lumi-switch2-fix.nro` is built with and links libnx (<https://github.com/switchbrew/libnx>), which is licensed under the ISC License:
+
+Copyright 2017-2018 libnx Authors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

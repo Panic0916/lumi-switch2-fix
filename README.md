@@ -2,6 +2,8 @@
 
 A small patcher that lets **[Luminescent Platinum](https://luminescent.team/)** (the Brilliant Diamond romhack by Team Luminescent) run on setups that load the game's code differently from a Switch 1. The main example is a **Switch 2 running Switch 1 games through kaiHEN + NX2 BreRun**.
 
+> **New (beta): now works directly on the Switch 2.** The patcher was recently updated to also come as a homebrew app (`lumi-switch2-fix.nro`) that runs straight from the homebrew menu on your Switch 2 — no PC or Python needed. It finds the files on your SD card, patches them, backs up what it replaces and installs the result. See [Option A](#option-a-on-your-switch-2-homebrew-app-beta).
+
 > **Unofficial.** This project is not made, endorsed or supported by Team Luminescent, Nintendo, Game Freak, ILCA, or the kaiHEN / NX2 BreRun developers. Please **don't take problems with this patcher to the Luminescent team**. Open an issue here instead.
 
 > **Made with heavy use of AI.** Most of this project — the reverse-engineering, the patcher code and this README — was written with an AI assistant (Claude, by Anthropic), with a person testing every build on real hardware. It has been tested on one setup only (see [Tested configuration](#tested-configuration)). Review the code yourself if that matters to you, keep backups, and use it at your own risk.
@@ -28,11 +30,36 @@ The walkers preserve every register and the condition flags (except the scratch 
 
 - **Your own** dump of **Pokémon Brilliant Diamond** with the **1.3.0 update**. The patcher needs the game's unpacked ExeFS (`main` and `subsdk0`). This project doesn't include or download any game files.
 - The official **Luminescent Platinum 2.2F (BD)** release zip, from the Luminescent team's official channels (see [luminescent.team](https://luminescent.team/)).
-- **Python 3.8+**. Optional: `pip install lz4` makes it faster and produces output that's byte-identical to the tested build. Without it, a slower built-in compressor is used (about 30 seconds); it decodes to exactly the same code and data, but hasn't been tested on a console yet.
+- Either the **Switch app** (`lumi-switch2-fix.nro` from [Releases](../../releases)), or, for the PC version, **Python 3.8+**. Optional for the PC version: `pip install lz4` makes it faster and produces output that's byte-identical to the tested build. Without it, a slower built-in compressor is used (about 30 seconds); it decodes to exactly the same code and data, but hasn't been tested on a console yet.
 
-The patcher checks every input against the exact files it was tested with, and refuses anything else unless you add `--force`.
+Both versions check every input against the exact files they were tested with, and refuse anything else unless you explicitly confirm (`--force` on PC, the **Y** button in the app).
 
-## Usage
+## Option A: on your Switch 2 (homebrew app, beta)
+
+1. **Import the game in NX2 BreRun** with the 1.3.0 update. Name the update file after the base game with `.update.nsp` added, for example `Game.nsp` and `Game.nsp.update.nsp`. Check that BreRun shows version 1.3.0. Launch the plain game once so BreRun prepares it.
+2. **Install Luminescent's game data as a mod pack.** The zip is too big for BreRun's ZIP importer, so extract it and copy the `romfs` folder to
+   `sdmc:/switch/nx2-brerun/contents/0100000011D90000/mods/Luminescent/romfs/`
+   Then enable the pack in BreRun. Don't install the `.ips` anywhere it would be loaded: the app builds it into `main`.
+3. **Give the app Luminescent's code files.** From the extracted release, copy:
+   - `exefs/subsdk1` to `sdmc:/switch/lumi-switch2-fix/lumi/exefs/subsdk1`
+   - the patch file `94CEAE325C205C4B9D6F7235552F28FD.ips` (search the extracted release for it) to `sdmc:/switch/lumi-switch2-fix/lumi/`
+
+   The app also finds them if they're inside the mod pack's own `exefs` folder (`.../mods/Luminescent/exefs/`).
+4. **Copy `lumi-switch2-fix.nro`** from [Releases](../../releases) to `sdmc:/switch/`.
+5. **Run "Lumi Switch 2 Fix"** from the homebrew menu. It shows what it found; press **A** to patch and install. Compressing the game code takes a minute or two.
+6. **Launch the game from NX2 BreRun** with the Luminescent mod pack enabled. On a new game, the language screen should have a gold background. The party screen should offer nicknaming and move changes, and the Pokémon Center nurse should act normally.
+
+What the app does, in order:
+
+- Finds the game's `main` and `subsdk0` in BreRun's import folder (`<game file>.nxbrerun/exefs/`), Luminescent's `subsdk1` and `.ips`, and BreRun's prepared folder (`/nx2-brerun/native-switch/0100000011d90000-<id>/`). If it finds more than one candidate, it asks you to pick.
+- Checks every input against the tested versions. Untested inputs are refused unless you press **Y** to continue anyway.
+- Patches exactly like the PC version. With the tested inputs, it then checks that the result is **byte-for-byte identical to the build tested on a Switch 2**, and writes nothing if it isn't.
+- Backs up the files it's about to replace to `sdmc:/switch/lumi-switch2-fix/backup/<folder>-<date>-<time>/`.
+- Writes the new `exefs/main` and `exefs/subsdk1`, removes the `subsdk1.stub` placeholder, and updates BreRun's two fingerprint lists. It only writes to the SD card.
+
+To undo it, copy the files from the backup folder back into the prepared folder (keeping the same layout), or let BreRun re-prepare the game. If BreRun re-imports or re-prepares the game later, just run the app again.
+
+## Option B: on a PC (Python)
 
 ```
 python lumi_switch2_patch.py --exefs <your game's exefs folder> --lumi <Luminescent zip or extracted folder> --out <output folder> [--brerun-prepared <BreRun prepared folder>]
@@ -55,11 +82,13 @@ Output: `<out>/exefs/main` and `<out>/exefs/subsdk1`. If you pass `--brerun-prep
 
 If BreRun re-imports or re-prepares the game later, it discards these files. Repeat steps 3–5.
 
-### Troubleshooting
+## Troubleshooting
 
 - **Crashes on startup:** try a **different user profile** for the game from the one you used to open the homebrew menu (BreRun). This fixed a startup crash for me. It's unclear why, but it's worth trying before anything else.
+- **The app says a file wasn't found:** it tells you which one and where it looked. The most common causes are the plain game never having been launched from BreRun (so there's no prepared folder yet), or the Luminescent files not being in `sdmc:/switch/lumi-switch2-fix/lumi/`.
+- **The app runs out of memory:** it needs roughly 150 MB. If your homebrew menu runs with limited memory, start it through a game instead of the Album (title takeover), if your setup offers that.
 
-### Tested configuration
+## Tested configuration
 
 - Switch 2, kaiHEN 20261201.1, NX2 BreRun 0.9.5
 - Pokémon Brilliant Diamond 1.3.0 (US), Luminescent Platinum 2.2F
@@ -70,12 +99,43 @@ With the stand-in off, the game saves through the donor game's save slot, and Br
 
 ## Limits and warnings
 
+- The Switch app is **new (beta)**. Its patching code is a C port of the Python version and produces byte-identical output (checked on a PC, and the app checks again on your console), but the app itself has had less testing. Please report problems in [Issues](../../issues).
 - Only Brilliant Diamond 1.3.0 + Luminescent 2.2F is tested. Shining Pearl, or other Luminescent versions, may work with `--force` (all values are read from the files), but nobody has tested them yet. Reports are welcome.
 - Only part of the game has been played with this patch. If it crashes somewhere specific, please open an issue saying where.
 - Homebrew and romhacks carry risks. Use your own dumps, stay offline while playing modified games, and keep backups.
+
+## Building the Switch app yourself
+
+Every release's `.nro` is built by GitHub Actions from the code in this repository (see the [Actions](../../actions) tab), so you don't have to build it. If you want to:
+
+**With GitHub (no installs):** fork this repository, open the **Actions** tab of your fork, enable workflows, and run **Build Switch app** (or push a commit). When it finishes, download `lumi-switch2-fix-nro` from the run's **Artifacts** section. It's a zip containing the `.nro`.
+
+**With Docker (Windows, macOS or Linux):** from the repository folder, run
+
+```
+docker run --rm -v "$PWD:/src" -w /src devkitpro/devkita64 make -C switch
+```
+
+(In Windows PowerShell use `${PWD}` instead of `$PWD`.) The app is written to `switch/lumi-switch2-fix.nro`.
+
+**With devkitPro installed:**
+
+1. Install devkitPro by following the [official guide](https://devkitpro.org/wiki/Getting_Started). On Windows, use the graphical installer and select the **Switch Development** component. On macOS or Linux, install devkitPro pacman, then run `sudo dkp-pacman -S switch-dev`.
+2. Open a terminal (on Windows, use the **MSYS2** shell that devkitPro installs), go to the repository folder, and run:
+
+   ```
+   make -C switch
+   ```
+
+3. The app is written to `switch/lumi-switch2-fix.nro`. Run `make -C switch clean` to start over.
+
+Everything else the app needs is already in the repository: the source code is in `switch/source/`, and LZ4 1.9.4 (the exact compressor version that produced the tested build) is in `switch/lz4/`.
+
+**PC test build (no devkitPro needed):** `make -C switch/host` builds `switch/host/lumi-switch2-fix-host`, a version of the app that runs on a PC against a folder laid out like an SD card (`./switch/host/lumi-switch2-fix-host /path/to/sd-copy`). It answers every question with "yes" and is meant for testing changes, not for normal use. It needs a C compiler (gcc or clang) and make.
 
 ## Credits and licenses
 
 - **Luminescent Platinum** © Team Luminescent. Its code module is licensed under BSD-3-Clause and is based on **exlaunch** by shadowninja108 (GPLv2). Its game data is licensed under GPLv3. This patcher contains none of their files; you supply the official release, and the patcher modifies it on your machine. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **NX2 BreRun** and **kaiHEN** are separate projects by their respective authors.
+- The Switch app includes **LZ4** by Yann Collet (BSD 2-Clause, in `switch/lz4/`) and is built with **libnx** by switchbrew (ISC). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - This patcher: see [LICENSE](LICENSE).

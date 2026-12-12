@@ -15,3 +15,11 @@ romfs/
 out/
 .brerun-*
 __pycache__/
+
+# Switch app build output
+switch/build/
+*.nro
+*.nacp
+*.elf
+*.map
+switch/host/lumi-switch2-fix-host

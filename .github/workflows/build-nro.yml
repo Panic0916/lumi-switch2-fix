@@ -1,0 +1,35 @@
+name: Build Switch app
+
+on:
+  push:
+    branches: [main, beta]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  nro:
+    name: Build lumi-switch2-fix.nro
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: make -C switch
+
+      - name: Show checksum
+        run: sha256sum switch/lumi-switch2-fix.nro
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumi-switch2-fix-nro
+          path: switch/lumi-switch2-fix.nro
+          if-no-files-found: error
+
+  host:
+    name: PC test build compiles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make -C switch/host
