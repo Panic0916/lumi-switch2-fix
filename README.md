@@ -113,10 +113,10 @@ Don't use the app's backup folder (`sdmc:/switch/lumi-switch2-fix/backup/`) to g
 - Patched with the PC version 1.0.0 and the Switch app 1.1.0 (Brilliant Diamond), and the Switch app 1.2.0 (Shining Pearl), built with libounce 20261127
 - Pokémon Brilliant Diamond 1.3.0 (US), Luminescent Platinum 2.2F
 - Pokémon Shining Pearl 1.3.0 (US), Luminescent Platinum 2.2F SP
-- BreRun Service stand-in **off**. The donor was a different game from the one BreRun was opened from (opened from New Pokémon Snap, donor Super Mario RPG).
+- BreRun Service stand-in tested both **on** and **off**, with both games. The donor was a different game from the one BreRun was opened from (opened from New Pokémon Snap, donor Super Mario RPG).
 - Tested through the early game: new game, party menu features, Pokémon Center.
 
-With the stand-in off, the game saves through the donor game's save slot, and BreRun swaps it back when you reopen BreRun. **Always close the game normally and reopen BreRun afterwards**, and back up your saves. The stand-in being **on** is untested with this patch. Luminescent has its own custom save handling, so test carefully, with backups.
+Both stand-in settings work with this patch. With the stand-in off, the game saves through the donor game's save slot, and BreRun swaps it back when you reopen BreRun, so **always close the game normally and reopen BreRun afterwards**. Either way, back up your saves: Luminescent has its own custom save handling.
 
 ## Limits and warnings
 
