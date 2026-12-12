@@ -57,7 +57,7 @@ What the app does, in order:
 - Backs up the files it's about to replace to `sdmc:/switch/lumi-switch2-fix/backup/<folder>-<date>-<time>/`.
 - Writes the new `exefs/main` and `exefs/subsdk1`, removes the `subsdk1.stub` placeholder, and updates BreRun's two fingerprint lists. It only writes to the SD card.
 
-To undo it, copy the files from the backup folder back into the prepared folder (keeping the same layout), or let BreRun re-prepare the game. If BreRun re-imports or re-prepares the game later, just run the app again.
+If BreRun re-imports or re-prepares the game later, just run the app again. To undo the last run, copy the files from its backup folder back into the prepared folder, keeping the same layout. To go back to vanilla Brilliant Diamond, see [Uninstalling](#uninstalling-back-to-vanilla-brilliant-diamond).
 
 ## Option B: on a PC (Python)
 
@@ -87,6 +87,19 @@ If BreRun re-imports or re-prepares the game later, it discards these files. Rep
 - **Crashes on startup:** try a **different user profile** for the game from the one you used to open the homebrew menu (BreRun). This fixed a startup crash for me. It's unclear why, but it's worth trying before anything else.
 - **The app says a file wasn't found:** it tells you which one and where it looked. The most common causes are the plain game never having been launched from BreRun (so there's no prepared folder yet), or the Luminescent files not being in `sdmc:/switch/lumi-switch2-fix/lumi/`.
 - **The app runs out of memory:** it needs roughly 150 MB. If your homebrew menu runs with limited memory, start it through a game instead of the Album (title takeover), if your setup offers that.
+
+## Uninstalling (back to vanilla Brilliant Diamond)
+
+The patch only replaces files in NX2 BreRun's **prepared** folder. Your original game files in the import folder (`<game file>.nxbrerun/exefs/`) are never changed, so going back to vanilla means turning Luminescent off and letting BreRun rebuild the prepared folder from those originals.
+
+1. **Back up your saves first.** Luminescent has its own save handling, so don't load a Luminescent save in vanilla BD (or the other way round). Keep your Luminescent save safe and use a different save slot, or a new save, for vanilla.
+2. **Turn off the Luminescent mod pack in NX2 BreRun.** You don't need to delete it. Leaving it switched off stops Luminescent's game data from loading.
+3. **Move the prepared folder off the SD card**, or rename it: `sdmc:/nx2-brerun/native-switch/0100000011d90000-<id>/`. Moving or renaming it, rather than deleting it, means you can put it back if something goes wrong.
+4. **Launch the plain game from NX2 BreRun.** BreRun should prepare it again from the original files, the same way it did when you first imported the game. If it doesn't, re-import the game with the 1.3.0 update.
+
+Don't use the app's backup folder (`sdmc:/switch/lumi-switch2-fix/backup/`) to go back to vanilla. It holds whatever was in the prepared folder before the app last ran, which may already be a patched build.
+
+**Going back to Luminescent later:** turn the mod pack back on and run the patcher again (the Switch app, or the PC version). Your Luminescent files can stay in `sdmc:/switch/lumi-switch2-fix/lumi/`, so there's nothing to copy again.
 
 ## Tested configuration
 
