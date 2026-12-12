@@ -37,7 +37,7 @@ GAMES = [
      "ips":     "f4fe05e206348f8e13c80f0d23539dd1d6952da8036d32a0fcabf4daa78f4f50",
      "out_main":    "67df39e4a633913cf65ec615694a590f53ab5419f7d080ac0288494d6b4c079e",
      "out_subsdk1": "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054"},
-    {"name": "Shining Pearl 1.3.0", "build_id": "38F59CBDA2EB9C44B72F94C4D25935A2", "console_tested": False,
+    {"name": "Shining Pearl 1.3.0", "build_id": "38F59CBDA2EB9C44B72F94C4D25935A2", "console_tested": True,
      "main":    "db3b38289975377eae2df2afae24d2e1802d2cbc5af6ec029ed72d1f1cd87c03",
      "subsdk0": "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2",
      "subsdk1": "9c1e50b7a85821efb7dfba186ee768ffbb49720f14ba244345dac3981663e4b4",

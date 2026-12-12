@@ -522,8 +522,8 @@ int app_run(const char *root) {
         }
         if (!known) {
             if (!game) ui_printf(C_YELLOW "\nWARNING: this app doesn't know this game or version." C_RESET "\n");
-            ui_printf("Brilliant Diamond 1.3.0 + Luminescent 2.2F is tested; Shining Pearl 1.3.0 is\n"
-                      "supported. Other versions might not work.\n");
+            ui_printf("Brilliant Diamond 1.3.0 and Shining Pearl 1.3.0 with Luminescent 2.2F are\n"
+                      "tested. Other versions might not work.\n");
             if (!ui_confirm("Try anyway, at your own risk?", 1)) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
         } else if (!game->console_tested) {
             ui_printf(C_YELLOW "\nThese files match %s + Luminescent 2.2F, but this game hasn't\n"

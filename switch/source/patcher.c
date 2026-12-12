@@ -25,7 +25,7 @@ const LumiGame LUMI_GAMES[] = {
      "9c1e50b7a85821efb7dfba186ee768ffbb49720f14ba244345dac3981663e4b4",
      "51caad670a838136dd6f221d95364e9e0110374fdd47e1c5bbfbf08f932d14d2",
      "7e90e7c1a855f764bf65b04371f2e06e3a2378cd4467b7ba31cf2d1e291faeb9",
-     "3dc576a5e4fbd9de94ba11f26d674c4c868e25b06360410a6d7479f5b8920efb", 0},
+     "3dc576a5e4fbd9de94ba11f26d674c4c868e25b06360410a6d7479f5b8920efb", 1},
 };
 const int LUMI_NGAMES = (int)(sizeof LUMI_GAMES / sizeof LUMI_GAMES[0]);
 
