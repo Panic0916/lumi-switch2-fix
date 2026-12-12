@@ -64,6 +64,11 @@
 #define LZ4_COMMONDEFS_ONLY
 #ifndef LZ4_SRC_INCLUDED
 #include "lz4.c"   /* LZ4_count, constants, mem */
+
+/* lumi-switch2-fix: optional progress callback for the optimal parser (levels 10-12).
+ * It only reports how much of the input has been read, roughly every 64 KB.
+ * It does not change the compressed output. */
+void (*LZ4HC_progress_cb)(size_t pos) = NULL;
 #endif
 
 
@@ -1357,6 +1362,7 @@ static int LZ4HC_compress_optimal ( LZ4HC_CCtx_internal* ctx,
     BYTE* oend = op + dstCapacity;
     int ovml = MINMATCH;  /* overflow - last sequence */
     const BYTE* ovref = NULL;
+    const BYTE* lastProgress = ip;   /* lumi-switch2-fix */
 
     /* init */
 #if defined(LZ4HC_HEAPMODE) && LZ4HC_HEAPMODE==1
@@ -1370,6 +1376,10 @@ static int LZ4HC_compress_optimal ( LZ4HC_CCtx_internal* ctx,
     /* Main Loop */
     while (ip <= mflimit) {
          int const llen = (int)(ip - anchor);
+         if (LZ4HC_progress_cb != NULL && (size_t)(ip - lastProgress) >= 65536) {   /* lumi-switch2-fix */
+             lastProgress = ip;
+             LZ4HC_progress_cb((size_t)(ip - (const BYTE*)source));
+         }
          int best_mlen, best_off;
          int cur, last_match_pos = 0;
 

@@ -58,7 +58,7 @@ Pokémon and Brilliant Diamond are trademarks of Nintendo, Creatures Inc. and GA
 
 ### LZ4 (`switch/lz4/`)
 
-The files in `switch/lz4/` are unmodified copies of LZ4 v1.9.4 (`lib/lz4.c`, `lz4.h`, `lz4hc.c`, `lz4hc.h`) from <https://github.com/lz4/lz4>. They are compiled into `lumi-switch2-fix.nro`.
+The files in `switch/lz4/` are copies of LZ4 v1.9.4 (`lib/lz4.c`, `lz4.h`, `lz4hc.c`, `lz4hc.h`) from <https://github.com/lz4/lz4>. They are compiled into `lumi-switch2-fix.nro`. `lz4hc.c` has one small change, marked `lumi-switch2-fix`: an optional progress callback, used for the app's progress bar. It doesn't change the compressed output.
 
 LZ4 Library
 Copyright (c) 2011-2020, Yann Collet

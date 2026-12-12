@@ -28,6 +28,8 @@ typedef struct {
 } LumiStats;
 
 typedef void (*lumi_log_fn)(const char *msg);
+/* Called while compressing, with how many bytes of the total are done. */
+typedef void (*lumi_progress_fn)(size_t done, size_t total);
 
 /* Reads the first 16 bytes of an NSO's build ID as 32 uppercase hex characters.
  * Needs at least the 0x100-byte header. Returns 0 on success. */
@@ -36,7 +38,8 @@ int lumi_build_id(const uint8_t *nso, size_t size, char out[33]);
 /* Runs the whole patch. Outputs are newly allocated; free them with buf_free.
  * Returns 0 on success, or -1 with a message in err. */
 int lumi_patch(const Buf *main_raw, const Buf *s0_raw, const Buf *sub_raw, const Buf *ips_raw,
-               Buf *out_main, Buf *out_mod, LumiStats *st, lumi_log_fn log, char *err, size_t errlen);
+               Buf *out_main, Buf *out_mod, LumiStats *st, lumi_log_fn log, lumi_progress_fn progress,
+               char *err, size_t errlen);
 
 /* Rewrites an NX2 BreRun fingerprint list (.brerun-exefs-inventory-v1 when use_sha is 0,
  * .brerun-exefs-content-v1 when use_sha is 1) for the new main and subsdk1. */

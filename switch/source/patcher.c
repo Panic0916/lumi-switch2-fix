@@ -18,6 +18,16 @@ const char *const TESTED_IPS = "f4fe05e206348f8e13c80f0d23539dd1d6952da8036d32a0
 const char *const TESTED_OUT_MAIN = "67df39e4a633913cf65ec615694a590f53ab5419f7d080ac0288494d6b4c079e";
 const char *const TESTED_OUT_SUBSDK1 = "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054";
 
+/* Progress hook added to the vendored lz4hc.c (it does not change the output). */
+extern void (*LZ4HC_progress_cb)(size_t pos);
+
+static lumi_progress_fn g_progress;
+static size_t g_prog_base, g_prog_total;
+
+static void lz4_progress(size_t pos) {
+    if (g_progress) g_progress(g_prog_base + pos, g_prog_total);
+}
+
 void buf_free(Buf *b) {
     if (b) { free(b->data); b->data = NULL; b->size = 0; }
 }
@@ -157,7 +167,15 @@ static Mod0 nso_mod0(const Nso *n) {
     return m;
 }
 
-static void nso_build(const Nso *n, Buf *out, lumi_log_fn log) {
+static size_t nso_compressed_bytes(const Nso *n) {
+    uint32_t flags = rd32(n->raw + 0xC);
+    size_t t = 0;
+    for (int k = 0; k < 3; k++)
+        if (flags & (1u << k)) t += n->s[k].len;
+    return t;
+}
+
+static void nso_build(const Nso *n, Buf *out) {
     uint32_t flags = rd32(n->raw + 0xC), first = rd32(n->raw + 0x10);
     if (first < 0x100 || first > n->rawsize) fail("%s: bad header", n->name);
     uint8_t *comp[3] = {0};
@@ -169,13 +187,16 @@ static void nso_build(const Nso *n, Buf *out, lumi_log_fn log) {
             int bound = LZ4_compressBound((int)s->len);
             comp[k] = malloc(bound);
             if (!comp[k]) { for (int j = 0; j < k; j++) free(comp[j]); fail("out of memory while compressing"); }
+            LZ4HC_progress_cb = lz4_progress;
             clen[k] = LZ4_compress_HC((const char *)s->d, (char *)comp[k], (int)s->len, bound, 12);
+            LZ4HC_progress_cb = NULL;
             if (clen[k] <= 0) { for (int j = 0; j <= k; j++) free(comp[j]); fail("%s: compression failed", n->name); }
+            g_prog_base += s->len;
+            lz4_progress(0);
         } else {
             clen[k] = (int)s->len;
         }
         total += clen[k];
-        if (log) log(".");
     }
     uint8_t *o = malloc(total);
     if (!o) { for (int j = 0; j < 3; j++) free(comp[j]); fail("out of memory while compressing"); }
@@ -677,13 +698,17 @@ static void logf_(lumi_log_fn log, const char *fmt, ...) {
 }
 
 int lumi_patch(const Buf *main_raw, const Buf *s0_raw, const Buf *sub_raw, const Buf *ips_raw,
-               Buf *out_main, Buf *out_mod, LumiStats *st, lumi_log_fn log, char *err, size_t errlen) {
+               Buf *out_main, Buf *out_mod, LumiStats *st, lumi_log_fn log, lumi_progress_fn progress,
+               char *err, size_t errlen) {
     memset(&G, 0, sizeof G);
     memset(out_main, 0, sizeof *out_main);
     memset(out_mod, 0, sizeof *out_mod);
     g_err = err;
     g_errlen = errlen;
+    g_progress = NULL;
     if (setjmp(g_jmp)) {
+        LZ4HC_progress_cb = NULL;
+        g_progress = NULL;
         cleanup();
         buf_free(out_main);
         buf_free(out_mod);
@@ -711,11 +736,14 @@ int lumi_patch(const Buf *main_raw, const Buf *s0_raw, const Buf *sub_raw, const
     MainResult r2 = patch_main(&G.main, &G.ips, G.mod_text_orig, mtl, main_end, sub1_base, key_mod, r1.fixtbl,
                                (uint64_t)r1.fixups);
     logf_(log, "  %d jumps into the mod routed (%d stubs), %d switched off directly\n", r2.routed, r2.stubs, r2.disabled);
-    logf_(log, "Compressing main (this can take a minute or two) ");
-    nso_build(&G.main, out_main, log);
-    logf_(log, "\nCompressing subsdk1 ");
-    nso_build(&G.mod, out_mod, log);
-    logf_(log, "\n");
+    logf_(log, "Compressing the patched code (this takes a minute or two) ...\n");
+    g_progress = progress;
+    g_prog_base = 0;
+    g_prog_total = nso_compressed_bytes(&G.main) + nso_compressed_bytes(&G.mod);
+    lz4_progress(0);
+    nso_build(&G.main, out_main);
+    nso_build(&G.mod, out_mod);
+    g_progress = NULL;
     if (st) {
         st->jumps = r1.jumps; st->targets = r1.targets; st->fixups = r1.fixups;
         st->routed = r2.routed; st->stubs = r2.stubs; st->disabled = r2.disabled;

@@ -53,9 +53,9 @@ What the app does, in order:
 
 - Finds the game's `main` and `subsdk0` in BreRun's import folder (`<game file>.nxbrerun/exefs/`), Luminescent's `subsdk1` and `.ips`, and BreRun's prepared folder (`/nx2-brerun/native-switch/0100000011d90000-<id>/`). If it finds more than one candidate, it asks you to pick.
 - Checks every input against the tested versions. Untested inputs are refused unless you press **Y** to continue anyway.
-- Patches exactly like the PC version. With the tested inputs, it then checks that the result is **byte-for-byte identical to the build tested on a Switch 2**, and writes nothing if it isn't.
+- Patches exactly like the PC version, with a progress bar while it compresses. With the tested inputs, it then checks that the result is **byte-for-byte identical to the build tested on a Switch 2**, and writes nothing if it isn't.
 - Backs up the files it's about to replace to `sdmc:/switch/lumi-switch2-fix/backup/<folder>-<date>-<time>/`.
-- Writes the new `exefs/main` and `exefs/subsdk1`, removes the `subsdk1.stub` placeholder, and updates BreRun's two fingerprint lists. It only writes to the SD card.
+- Writes the new `exefs/main` and `exefs/subsdk1` in place, reads each file back to check it, removes the `subsdk1.stub` placeholder, and updates BreRun's two fingerprint lists. It only writes to the SD card. If a write fails, it shows which file, which step and why.
 
 If BreRun re-imports or re-prepares the game later, just run the app again. To undo the last run, copy the files from its backup folder back into the prepared folder, keeping the same layout. To go back to vanilla Brilliant Diamond, see [Uninstalling](#uninstalling-back-to-vanilla-brilliant-diamond).
 

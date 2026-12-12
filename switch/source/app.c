@@ -123,13 +123,19 @@ static int mkdirs(const char *path) {
     return 0;
 }
 
-/* Replaces path with new contents: writes path.new, then swaps it in. */
-static int replace_file(const char *path, const Buf *b) {
-    char tmp[PATHLEN];
-    snprintf(tmp, sizeof tmp, "%s.new", path);
-    if (write_file(tmp, b->data, b->size)) { remove(tmp); return -1; }
-    if (is_file(path) && remove(path)) { remove(tmp); return -1; }
-    return rename(tmp, path);
+/* Overwrites path in place, then reads it back to check it. Renaming files fails in NX2 BreRun's
+ * prepared folder on some setups (as it does over FTP), so the file is not swapped in by rename.
+ * The files are backed up first. On failure, *what says which step failed. */
+static int replace_file(const char *path, const Buf *b, const char **what, int *err) {
+    Buf chk;
+    errno = 0;
+    if (write_file(path, b->data, b->size)) { *what = "write"; *err = errno; return -1; }
+    errno = 0;
+    if (read_file(path, &chk)) { *what = "read back"; *err = errno; return -1; }
+    int same = chk.size == b->size && !memcmp(chk.data, b->data, b->size);
+    buf_free(&chk);
+    if (!same) { *what = "check (the file on the SD card is different from what was written)"; *err = 0; return -1; }
+    return 0;
 }
 
 static void file_hash(const char *path, char out[65]) {
@@ -278,6 +284,23 @@ static void log_cb(const char *msg) {
     ui_flush();
 }
 
+static int g_last_pct = -1;
+
+static void progress_cb(size_t done, size_t total) {
+    enum { WIDTH = 40 };
+    int pct = total ? (int)((double)done * 100.0 / (double)total) : 100;
+    if (pct > 100) pct = 100;
+    if (pct == g_last_pct) return;
+    g_last_pct = pct;
+    char bar[WIDTH + 1];
+    int fill = pct * WIDTH / 100;
+    memset(bar, '#', fill);
+    memset(bar + fill, '-', WIDTH - fill);
+    bar[WIDTH] = 0;
+    ui_printf("\r  " C_CYAN "[%s]" C_RESET " %3d%%", bar, pct);
+    ui_flush();
+}
+
 static void fail_msg(const char *msg) {
     ui_printf(C_RED "\nError: %s" C_RESET "\n", msg);
 }
@@ -415,7 +438,11 @@ int app_run(const char *root) {
 
         /* 5. patch */
         LumiStats st;
-        if (lumi_patch(&main_raw, &s0_raw, &sub_raw, &ips_raw, &out_main, &out_mod, &st, log_cb, err, sizeof err)) {
+        g_last_pct = -1;
+        int prc = lumi_patch(&main_raw, &s0_raw, &sub_raw, &ips_raw, &out_main, &out_mod, &st, log_cb, progress_cb, err,
+                             sizeof err);
+        if (g_last_pct >= 0) ui_printf("\n");
+        if (prc) {
             fail_msg(err);
             goto done;
         }
@@ -477,29 +504,46 @@ int app_run(const char *root) {
     ui_printf("Installing ...\n");
     ui_flush();
     {
+        struct { const char *name; const Buf *data; } outs[] = {
+            {"exefs/main", &out_main},
+            {"exefs/subsdk1", &out_mod},
+            {".brerun-exefs-inventory-v1", &inv_out},
+            {".brerun-exefs-content-v1", &con_out},
+        };
         char f[PATHLEN];
-        snprintf(f, sizeof f, "%s/exefs/main", prep);
-        if (replace_file(f, &out_main)) goto write_failed;
-        snprintf(f, sizeof f, "%s/exefs/subsdk1", prep);
-        if (replace_file(f, &out_mod)) goto write_failed;
-        snprintf(f, sizeof f, "%s/exefs/subsdk1.stub", prep);
-        if (is_file(f) && remove(f)) goto write_failed;
-        snprintf(f, sizeof f, "%s/.brerun-exefs-inventory-v1", prep);
-        if (replace_file(f, &inv_out)) goto write_failed;
-        snprintf(f, sizeof f, "%s/.brerun-exefs-content-v1", prep);
-        if (replace_file(f, &con_out)) goto write_failed;
+        const char *what = "";
+        int e = 0;
+        for (size_t i = 0; i < sizeof outs / sizeof *outs; i++) {
+            snprintf(f, sizeof f, "%s/%s", prep, outs[i].name);
+            ui_printf("  %s\n", outs[i].name);
+            ui_flush();
+            if (replace_file(f, outs[i].data, &what, &e)) goto write_failed;
+        }
+        /* BreRun lists every file in the folder, so the placeholder and any leftovers from
+         * version 1.1.0-beta's first build (which wrote *.new files) must go. */
+        const char *extra[] = {"exefs/subsdk1.stub", "exefs/main.new", "exefs/subsdk1.new",
+                               ".brerun-exefs-inventory-v1.new", ".brerun-exefs-content-v1.new"};
+        for (size_t i = 0; i < sizeof extra / sizeof *extra; i++) {
+            snprintf(f, sizeof f, "%s/%s", prep, extra[i]);
+            if (!is_file(f)) continue;
+            errno = 0;
+            if (remove(f)) { what = "delete"; e = errno; goto write_failed; }
+        }
+        goto installed;
+    write_failed:
+        fail_msg("Writing to the SD card failed.");
+        ui_printf("  Step:   %s\n  File:   %s\n  Reason: %s\n", what, rel(f), e ? strerror(e) : "unknown");
+        ui_printf("\nThe game may not start until this is fixed. Your previous files are in\n  %s\n"
+                  "Run this app again, or copy them back. If it keeps failing, please report\n"
+                  "the lines above on GitHub.\n", rel(bdir));
+        goto done;
     }
+installed:
     ui_printf(C_GREEN "\nDone! The patch is installed." C_RESET "\n\n");
     ui_printf("Open NX2 BreRun and launch the game with the Luminescent mod pack enabled.\n"
               "If BreRun re-imports or re-prepares the game later, run this app again.\n"
               "Backup of the replaced files: %s\n", rel(bdir));
     rc = 0;
-    goto done;
-
-write_failed:
-    fail_msg("Writing to the SD card failed.");
-    ui_printf("The game may not start until this is fixed. Your previous files are in\n%s\n"
-              "Copy them back, or run this app again.\n", rel(bdir));
 
 done:
     buf_free(&main_raw); buf_free(&s0_raw); buf_free(&sub_raw); buf_free(&ips_raw);
