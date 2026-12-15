@@ -40,7 +40,7 @@ ICON        := icon.jpg
 
 APP_TITLE   := Lumi Switch 2 Fix
 APP_AUTHOR  := lumi-switch2-fix contributors
-APP_VERSION := 1.2.0
+APP_VERSION := 1.3.0
 
 #---------------------------------------------------------------------------------
 ARCH    := $(CPU_FLAGS) -mtp=soft -fPIE

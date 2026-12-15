@@ -159,7 +159,8 @@ static void list_add(List *l, const char *p) {
 }
 
 static int skip_dir(const char *name) {
-    return name[0] == '.' || !strcasecmp(name, "romfs") || !strcasecmp(name, "Nintendo") || !strcasecmp(name, "emummc");
+    return name[0] == '.' || !strcasecmp(name, "romfs") || !strcasecmp(name, "Nintendo") || !strcasecmp(name, "emummc") ||
+           !strcasecmp(name, "lumi-switch2-fix"); /* this app's own output in kaihen/exefs_patches */
 }
 
 static int is_ips_name(const char *name) {
@@ -359,6 +360,195 @@ static void print_lumi_help(void) {
 
 static const char *game_name(const LumiGame *g, const char *bid) { return g ? g->name : bid; }
 
+/* The subsdk1 that belongs with an .ips: next to it (or in an exefs folder beside it), else the one
+ * this app knows for the game, else the only one, else ask. Returns -1 if cancelled. */
+static int pick_sub(const char *ipspath, const LumiGame *game, const List *subs) {
+    char idir[PATHLEN], idir_exefs[PATHLEN];
+    dirname_of(ipspath, idir);
+    snprintf(idir_exefs, sizeof idir_exefs, "%s/exefs", idir);
+    for (int i = 0; i < subs->n; i++) {
+        char sd[PATHLEN];
+        dirname_of(subs->path[i], sd);
+        if (!strcmp(sd, idir) || !strcmp(sd, idir_exefs)) return i;
+    }
+    for (int i = 0; i < subs->n && game; i++) {
+        char h[65];
+        file_hash(subs->path[i], h);
+        if (!strcmp(h, game->subsdk1)) return i;
+    }
+    if (subs->n == 1) return 0;
+    const char *items[MAXC];
+    for (int i = 0; i < subs->n; i++) items[i] = rel(subs->path[i]);
+    return ui_choose("Which Luminescent subsdk1 belongs to this game?", items, subs->n);
+}
+
+/* Home-screen mode: the game installed on the console (eShop or cartridge, with the 1.3.0 update),
+ * launched from the HOME screen with kaiHEN's mods. Writes the patched subsdk1 to
+ * kaihen/contents/<title>/exefs/ and a rewritten .ips to kaihen/exefs_patches/lumi-switch2-fix/,
+ * and switches off Luminescent's own .ips there, which it replaces. */
+static int run_home(const LumiGame *game, const char *ipspath, const List *subs) {
+    char err[256], p[PATHLEN], exefs_dir[PATHLEN], ips_dir[PATHLEN], sub_dst[PATHLEN], ips_dst[PATHLEN];
+    Buf sub_raw = {0}, ips_raw = {0}, out_mod = {0}, out_ips = {0};
+    List conflicts = {0};
+    int rc = -1;
+
+    int isub = pick_sub(ipspath, game, subs);
+    if (isub < 0) { ui_printf("Cancelled. Nothing was changed.\n"); return -1; }
+
+    snprintf(exefs_dir, sizeof exefs_dir, "%s/kaihen/contents/%s/exefs", g_root, game->title_id);
+    snprintf(ips_dir, sizeof ips_dir, "%s/kaihen/exefs_patches/lumi-switch2-fix", g_root);
+    snprintf(sub_dst, sizeof sub_dst, "%s/subsdk1", exefs_dir);
+    snprintf(ips_dst, sizeof ips_dst, "%s/%s.ips", ips_dir, game->build_id);
+
+    /* other .ips files for this game in kaiHEN's patch folders (Luminescent's own, usually) */
+    {
+        char base[PATHLEN];
+        DIR *d;
+        struct dirent *e;
+        snprintf(base, sizeof base, "%s/kaihen/exefs_patches", g_root);
+        if ((d = opendir(base))) {
+            while ((e = readdir(d))) {
+                char dir[PATHLEN], f[PATHLEN];
+                if (e->d_name[0] == '.' || !strcasecmp(e->d_name, "lumi-switch2-fix")) continue;
+                join(dir, base, e->d_name);
+                if (!is_dir(dir)) continue;
+                DIR *d2 = opendir(dir);
+                struct dirent *e2;
+                if (!d2) continue;
+                while ((e2 = readdir(d2)))
+                    if (!strncasecmp(e2->d_name, game->build_id, 32) &&
+                        (!strcasecmp(e2->d_name + 32, ".ips") || !strcasecmp(e2->d_name + 32, ".ips32"))) {
+                        join(f, dir, e2->d_name);
+                        list_add(&conflicts, f);
+                    }
+                closedir(d2);
+            }
+            closedir(d);
+        }
+    }
+
+    ui_printf("\n  Game:          %s, installed on the console\n", game->name);
+    ui_printf("                 (launched from the HOME screen with kaiHEN's mods)\n");
+    ui_printf("  Luminescent:   %s\n", rel(subs->path[isub]));
+    ui_printf("                 %s\n", rel(ipspath));
+    ui_printf("  Will write:    %s\n", rel(sub_dst));
+    ui_printf("                 %s\n", rel(ips_dst));
+    for (int i = 0; i < conflicts.n; i++)
+        ui_printf("  Will remove:   %s\n"
+                  "                 (replaced by the new .ips; a copy goes in the backup)\n", rel(conflicts.path[i]));
+    snprintf(p, sizeof p, "%s/kaihen/contents/%s/romfs", g_root, game->title_id);
+    if (!is_dir(p))
+        ui_printf(C_YELLOW "\n  Note: Luminescent's romfs was not found in\n  /kaihen/contents/%s/romfs/. Copy it there"
+                  " too, or the game will start\n  without Luminescent's data." C_RESET "\n", game->title_id);
+    ui_printf(C_YELLOW "\n  The game needs the 1.3.0 update installed. It will use its normal save:\n"
+              "  back that save up first, and keep the console offline." C_RESET "\n\n");
+    if (!LUMI_HOME_CONSOLE_TESTED) {
+        ui_printf(C_YELLOW "This HOME-screen mode is new: its result is the same code as the tested builds,\n"
+                  "but it hasn't been tested from the HOME screen on a console yet." C_RESET "\n");
+        if (!ui_confirm("Patch and install anyway?", 1)) { ui_printf("Cancelled. Nothing was changed.\n"); return -1; }
+    } else if (!ui_confirm("Patch and install?", 0)) {
+        ui_printf("Cancelled. Nothing was changed.\n");
+        return -1;
+    }
+
+    ui_printf("\nLoading files ...\n");
+    ui_flush();
+    if (read_file(subs->path[isub], &sub_raw) || read_file(ipspath, &ips_raw)) {
+        fail_msg("Could not read Luminescent's files.");
+        goto done;
+    }
+    {
+        char hs[65], hi[65];
+        sha256_hex(sub_raw.data, sub_raw.size, hs);
+        sha256_hex(ips_raw.data, ips_raw.size, hi);
+        if (strcmp(hs, game->subsdk1) || strcmp(hi, game->ips)) {
+            fail_msg("These aren't the official Luminescent 2.2F files for this game.");
+            ui_printf("The HOME-screen mode needs exactly those (subsdk1 and the .ips from the\n"
+                      "Luminescent Platinum 2.2F %s release).\n", strstr(game->name, "Shining") ? "SP" : "BD");
+            goto done;
+        }
+        ui_printf(C_GREEN "Inputs match %s + Luminescent 2.2F." C_RESET "\n", game->name);
+    }
+    {
+        LumiStats st;
+        g_last_pct = -1;
+        int prc = lumi_patch_home(game, &sub_raw, &ips_raw, &out_mod, &out_ips, &st, log_cb, progress_cb, err, sizeof err);
+        if (g_last_pct >= 0) ui_printf("\n");
+        if (prc) { fail_msg(err); goto done; }
+        char hm[65], hp[65];
+        sha256_hex(out_mod.data, out_mod.size, hm);
+        sha256_hex(out_ips.data, out_ips.size, hp);
+        if (strcmp(hm, game->out_subsdk1) || strcmp(hp, game->out_home_ips)) {
+            fail_msg("The result doesn't match the expected build. Nothing was changed.\n"
+                     "Please report this on GitHub.");
+            goto done;
+        }
+        ui_printf(C_GREEN "Result is identical to the expected build." C_RESET "\n");
+    }
+
+    /* back up what will be replaced or removed */
+    char bdir[PATHLEN];
+    {
+        time_t t = time(NULL);
+        struct tm *tm = localtime(&t);
+        char stamp[32] = "backup";
+        if (tm) strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", tm);
+        snprintf(bdir, sizeof bdir, "%s/switch/lumi-switch2-fix/backup/home-%s-%s", g_root, game->title_id, stamp);
+        ui_printf("Backing up the current files ...\n");
+        ui_flush();
+        if (mkdirs(bdir)) { fail_msg("Could not create the backup folder. Nothing was changed."); goto done; }
+        const char *srcs[MAXC + 2];
+        int ns = 0;
+        srcs[ns++] = sub_dst;
+        srcs[ns++] = ips_dst;
+        for (int i = 0; i < conflicts.n; i++) srcs[ns++] = conflicts.path[i];
+        for (int i = 0; i < ns; i++) {
+            if (!is_file(srcs[i])) continue;
+            char dst[PATHLEN], ddir[PATHLEN];
+            snprintf(dst, sizeof dst, "%s%s", bdir, rel(srcs[i]));
+            dirname_of(dst, ddir);
+            if (mkdirs(ddir) || copy_file(srcs[i], dst)) { fail_msg("Backup failed (SD card full?). Nothing was changed."); goto done; }
+        }
+    }
+
+    /* install */
+    ui_printf("Installing ...\n");
+    ui_flush();
+    {
+        const char *what = "";
+        int e = 0;
+        const char *f = exefs_dir;
+        if (mkdirs(exefs_dir) || mkdirs(ips_dir)) { what = "create folder"; e = errno; goto write_failed; }
+        f = sub_dst;
+        ui_printf("  %s\n", rel(f));
+        if (replace_file(f, &out_mod, &what, &e)) goto write_failed;
+        f = ips_dst;
+        ui_printf("  %s\n", rel(f));
+        if (replace_file(f, &out_ips, &what, &e)) goto write_failed;
+        for (int i = 0; i < conflicts.n; i++) {
+            f = conflicts.path[i];
+            errno = 0;
+            if (remove(f)) { what = "delete"; e = errno; goto write_failed; }
+        }
+        goto installed;
+    write_failed:
+        fail_msg("Writing to the SD card failed.");
+        ui_printf("  Step:   %s\n  File:   %s\n  Reason: %s\n", what, rel(f), e ? strerror(e) : "unknown");
+        ui_printf("\nThe game may not start correctly until this is fixed. Your previous files are\n"
+                  "in %s\nRun this app again, or delete the file above yourself.\n", rel(bdir));
+        goto done;
+    }
+installed:
+    ui_printf(C_GREEN "\nDone! The patch is installed." C_RESET "\n\n");
+    ui_printf("With kaiHEN running (and its mods on), launch %s from the\n"
+              "HOME screen. Backup of the replaced files: %s\n", game->name, rel(bdir));
+    rc = 0;
+
+done:
+    buf_free(&sub_raw); buf_free(&ips_raw); buf_free(&out_mod); buf_free(&out_ips);
+    return rc;
+}
+
 int app_run(const char *root) {
     char err[256], p[PATHLEN];
     List subs = {0}, ipss = {0}, preps = {0};
@@ -378,6 +568,8 @@ int app_run(const char *root) {
     find_lumi(p, 6, &subs, &ipss);
     snprintf(p, sizeof p, "%s/switch/nx2-brerun/contents", root);
     find_lumi(p, 5, &subs, &ipss);
+    snprintf(p, sizeof p, "%s/kaihen", root);
+    find_lumi(p, 3, &subs, &ipss);
     if (!ipss.n || !subs.n) {
         fail_msg(!ipss.n && !subs.n ? "Luminescent's exefs/subsdk1 and .ips were not found."
                  : !subs.n ? "Luminescent's exefs/subsdk1 was not found." : "Luminescent's .ips patch was not found.");
@@ -391,8 +583,10 @@ int app_run(const char *root) {
     snprintf(p, sizeof p, "%s/switch/lumi-switch2-fix/game", root);
     if (is_dir(p)) add_game_dir(&games, p);
 
-    /* 3. pair each game with a Luminescent .ips for its build ID */
-    int opt_ips[MAXC], opt_game[MAXC], nopt = 0;
+    /* 3. what can be patched: each imported game paired with a Luminescent .ips for its build ID
+     *    (NX2 BreRun), and each known game whose official Luminescent .ips was found (HOME screen) */
+    int opt_ips[2 * MAXC], opt_game[2 * MAXC], nopt = 0;
+    const LumiGame *opt_home[2 * MAXC] = {0};
     for (int j = 0; j < games.n && nopt < MAXC; j++) {
         const LumiGame *g = lumi_find_game(games.bid[j]);
         int best = -1;
@@ -409,6 +603,18 @@ int app_run(const char *root) {
         }
         if (best >= 0) { opt_ips[nopt] = best; opt_game[nopt] = j; nopt++; }
     }
+    for (int k = 0; k < LUMI_NGAMES; k++) {
+        const LumiGame *g = &LUMI_GAMES[k];
+        for (int i = 0; i < ipss.n; i++) {
+            char bid[33], h[65];
+            ips_build_id(ipss.path[i], bid);
+            if (strcmp(bid, g->build_id)) continue;
+            file_hash(ipss.path[i], h);
+            if (strcmp(h, g->ips)) continue;
+            opt_ips[nopt] = i; opt_game[nopt] = -1; opt_home[nopt] = g; nopt++;
+            break;
+        }
+    }
     if (!nopt) {
         fail_msg("None of your imported games matches the Luminescent files found.");
         ui_printf("\nLuminescent files were found for:\n");
@@ -423,15 +629,23 @@ int app_run(const char *root) {
     }
     int sel = 0;
     if (nopt > 1) {
-        static char labels[MAXC][PATHLEN];
-        const char *items[MAXC];
+        static char labels[2 * MAXC][PATHLEN];
+        const char *items[2 * MAXC];
         for (int k = 0; k < nopt; k++) {
             int j = opt_game[k];
-            snprintf(labels[k], PATHLEN, "%s  (%s)", game_name(lumi_find_game(games.bid[j]), games.bid[j]), rel(games.path[j]));
+            if (opt_home[k])
+                snprintf(labels[k], PATHLEN, "%s - HOME screen (installed eShop or cartridge copy)", opt_home[k]->name);
+            else
+                snprintf(labels[k], PATHLEN, "%s - NX2 BreRun (%s)", game_name(lumi_find_game(games.bid[j]), games.bid[j]),
+                         rel(games.path[j]));
             items[k] = labels[k];
         }
-        sel = ui_choose("Which game do you want to patch?", items, nopt);
+        sel = ui_choose("What do you want to patch?", items, nopt);
         if (sel < 0) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
+    }
+    if (opt_home[sel]) {
+        rc = run_home(opt_home[sel], ipss.path[opt_ips[sel]], &subs);
+        goto done;
     }
     const char *gdir = games.path[opt_game[sel]];
     const char *ipspath = ipss.path[opt_ips[sel]];
@@ -439,31 +653,9 @@ int app_run(const char *root) {
     memcpy(build_id, games.bid[opt_game[sel]], 33);
     const LumiGame *game = lumi_find_game(build_id);
 
-    /* 4. the subsdk1 that belongs with that .ips: next to it (or in an exefs folder beside it),
-     *    else the one this app knows for the game, else the only one, else ask */
-    int isub = -1;
-    {
-        char idir[PATHLEN], idir_exefs[PATHLEN];
-        dirname_of(ipspath, idir);
-        snprintf(idir_exefs, sizeof idir_exefs, "%s/exefs", idir);
-        for (int i = 0; i < subs.n && isub < 0; i++) {
-            char sd[PATHLEN];
-            dirname_of(subs.path[i], sd);
-            if (!strcmp(sd, idir) || !strcmp(sd, idir_exefs)) isub = i;
-        }
-        for (int i = 0; i < subs.n && isub < 0 && game; i++) {
-            char h[65];
-            file_hash(subs.path[i], h);
-            if (!strcmp(h, game->subsdk1)) isub = i;
-        }
-        if (isub < 0 && subs.n == 1) isub = 0;
-        if (isub < 0) {
-            const char *items[MAXC];
-            for (int i = 0; i < subs.n; i++) items[i] = rel(subs.path[i]);
-            isub = ui_choose("Which Luminescent subsdk1 belongs to this game?", items, subs.n);
-            if (isub < 0) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
-        }
-    }
+    /* 4. the subsdk1 that belongs with that .ips */
+    int isub = pick_sub(ipspath, game, &subs);
+    if (isub < 0) { ui_printf("Cancelled. Nothing was changed.\n"); goto done; }
 
     /* 5. NX2 BreRun's prepared folder for that game */
     char title[17] = "";

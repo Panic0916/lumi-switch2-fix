@@ -6,6 +6,8 @@ A small patcher that lets **[Luminescent Platinum](https://luminescent.team/)** 
 
 > **New in 1.2.0: Shining Pearl.** Shining Pearl 1.3.0 with Luminescent 2.2F SP is now supported and tested on a Switch 2, alongside Brilliant Diamond. Each game uses its own Luminescent files and folders (see [Option A](#option-a-on-your-switch-2-homebrew-app)).
 
+> **New (being tested): games installed on the console.** Version 1.3.0 adds a HOME-screen mode for an eShop or cartridge copy with the 1.3.0 update, using kaiHEN's mods. It needs only the Luminescent release, no game dump. See [Option C](#option-c-a-game-installed-on-the-console-home-screen-being-tested).
+
 > **Unofficial.** This project is not made, endorsed or supported by Team Luminescent, Nintendo, Game Freak, ILCA, or the kaiHEN / NX2 BreRun developers. Please **don't take problems with this patcher to the Luminescent team**. Open an issue here instead.
 
 > **Made with heavy use of AI.** Most of this project — the reverse-engineering, the patcher code and this README — was written with an AI assistant (Claude, by Anthropic), with a person testing every build on real hardware. It has been tested on one setup only (see [Tested configuration](#tested-configuration)). Review the code yourself if that matters to you, keep backups, and use it at your own risk.
@@ -32,7 +34,8 @@ The walkers preserve every register and the condition flags (except the scratch 
 
 - **Your own** dump of **Pokémon Brilliant Diamond** or **Shining Pearl**, with the **1.3.0 update**. The patcher needs the game's unpacked ExeFS (`main` and `subsdk0`). This project doesn't include or download any game files.
 - The official **Luminescent Platinum 2.2F** release zip for that game (Luminescent has separate **BD** and **SP** downloads), from the Luminescent team's official channels (see [luminescent.team](https://luminescent.team/)).
-- Either the **Switch app** (`lumi-switch2-fix.nro` from [Releases](../../releases)), or, for the PC version, **Python 3.8+**. Optional for the PC version: `pip install lz4` makes it faster and produces output that's byte-identical to the tested build. Without it, a slower built-in compressor is used (about 30 seconds); it decodes to exactly the same code and data, but hasn't been tested on a console yet.
+- Either the **Switch app** (`lumi-switch2-fix.nro` from [Releases](../../releases)), or, for the PC version, **Python 3.8+**.
+- For [Option C](#option-c-a-game-installed-on-the-console-home-screen-being-tested) (a game installed on the console), no game dump: just the game installed with the 1.3.0 update. Optional for the PC version: `pip install lz4` makes it faster and produces output that's byte-identical to the tested build. Without it, a slower built-in compressor is used (about 30 seconds); it decodes to exactly the same code and data, but hasn't been tested on a console yet.
 
 Both versions check every input against the exact files they were tested with, and refuse anything else unless you explicitly confirm (`--force` on PC, the **Y** button in the app).
 
@@ -62,6 +65,30 @@ What the app does, in order:
 - Writes the new `exefs/main` and `exefs/subsdk1` in place, reads each file back to check it, removes the `subsdk1.stub` placeholder, and updates BreRun's two fingerprint lists. It only writes to the SD card. If a write fails, it shows which file, which step and why.
 
 If BreRun re-imports or re-prepares the game later, just run the app again. To undo the last run, copy the files from its backup folder back into the prepared folder, keeping the same layout. To go back to the unmodified game, see [Uninstalling](#uninstalling-back-to-the-unmodified-game).
+
+## Option C: a game installed on the console (HOME screen, being tested)
+
+For an **eShop or cartridge copy** of Brilliant Diamond or Shining Pearl, with the **1.3.0 update installed**, launched from the HOME screen with kaiHEN's mods (LayeredFS) turned on. Plain Luminescent crashes this way too, so it needs the fix. This mode needs **only the Luminescent release**: no game dump, no keys, no PC.
+
+Instead of a patched copy of the game's code, the app writes a rewritten `.ips` patch (Luminescent's patch with the fix built in) that kaiHEN applies to the installed game's own code at launch, plus the patched `subsdk1`. Applied to the 1.3.0 code, that `.ips` gives exactly the same code and data as the builds tested through BreRun. Launching this way hasn't been tested on a console yet, so the app asks you to confirm with **Y** (`--force` on PC).
+
+1. **Back up the game's save.** Played this way, Luminescent uses the game's normal save. Keep the console offline (see [Limits and warnings](#limits-and-warnings)).
+2. **Install Luminescent's game data** in kaiHEN's mod folder:
+   - Brilliant Diamond: `sdmc:/kaihen/contents/0100000011D90000/romfs/`
+   - Shining Pearl: `sdmc:/kaihen/contents/010018E011D92000/romfs/`
+3. **Give the app Luminescent's code files**, the same as in Option A: copy the release's `exefs` folder to `sdmc:/switch/lumi-switch2-fix/lumi/BD/exefs/` or `.../lumi/SP/exefs/`. If you already set Luminescent up the kaiHEN way (its `subsdk1` in `kaihen/contents/<title ID>/exefs/` and its `.ips` in `kaihen/exefs_patches/<folder>/`), the app finds them there too. Keep a copy in `lumi/BD/exefs/` or `lumi/SP/exefs/` anyway, so you can run the app again later.
+4. **Run "Lumi Switch 2 Fix"** and choose **"<game> - HOME screen"**. Press **A**, then **Y**.
+5. **Launch the game from the HOME screen** with kaiHEN running.
+
+The app writes:
+- `sdmc:/kaihen/contents/<title ID>/exefs/subsdk1` (the patched mod)
+- `sdmc:/kaihen/exefs_patches/lumi-switch2-fix/<build ID>.ips` (the rewritten patch)
+
+It also removes Luminescent's own `.ips` from `sdmc:/kaihen/exefs_patches/`, because the new one replaces it and both must not be applied. Everything it replaces or removes is backed up to `sdmc:/switch/lumi-switch2-fix/backup/home-<title ID>-<date>-<time>/`.
+
+On a PC: `python lumi_switch2_patch.py --home --force --lumi <Luminescent zip or folder> --out <output folder>` (add `--game BD` or `--game SP` if the folder has both). Copy the `kaihen` folder it makes to the root of your SD card.
+
+**To undo it:** delete those two files (and the `romfs` folder, to remove Luminescent completely), or turn kaiHEN's mods off.
 
 ## Option B: on a PC (Python)
 
@@ -113,6 +140,7 @@ Don't use the app's backup folder (`sdmc:/switch/lumi-switch2-fix/backup/`) to g
 - Patched with the PC version 1.0.0 and the Switch app 1.1.0 (Brilliant Diamond), and the Switch app 1.2.0 (Shining Pearl), built with libounce 20261127
 - Pokémon Brilliant Diamond 1.3.0 (US), Luminescent Platinum 2.2F
 - Pokémon Shining Pearl 1.3.0 (US), Luminescent Platinum 2.2F SP
+- HOME-screen mode (1.3.0): its `.ips`, applied to the 1.3.0 code, gives exactly the same code and data as the tested builds above; **not yet tested on a console**
 - BreRun Service stand-in tested both **on** and **off**, with both games. The donor was a different game from the one BreRun was opened from (opened from New Pokémon Snap, donor Super Mario RPG).
 - Tested through the early game: new game, party menu features, Pokémon Center.
 
@@ -124,6 +152,7 @@ Both stand-in settings work with this patch. With the stand-in off, the game sav
 - Brilliant Diamond 1.3.0 and Shining Pearl 1.3.0, each with Luminescent 2.2F, are tested on a console. Other Luminescent versions may work with `--force` (all values are read from the files), but nobody has tested them. Reports are welcome.
 - Only part of the game has been played with this patch. If it crashes somewhere specific, please open an issue saying where.
 - Homebrew and romhacks carry risks. Use your own dumps, stay offline while playing modified games, and keep backups.
+- **The HOME-screen mode (Option C) uses your real installed game and its normal save.** Team Luminescent advises against playing Luminescent on a console's normal system because modified Pokémon and files could put it at risk of a ban, so keep the console offline (no online trading or battles) while it's installed, and back up your save first.
 
 ## Building the Switch app yourself
 

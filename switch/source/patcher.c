@@ -11,6 +11,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const LumiCave BD_CAVES[] = {
+    {0x18c1580, 0x18c164c}, {0x18c1670, 0x18c1718}, {0x18c1740, 0x18c17e4}, {0x18c1800, 0x18c1884}, {0x18c18a0, 0x18c1920},
+    {0x18c1940, 0x18c19e4}, {0x18c1a10, 0x18c1ab0}, {0x18c1ac0, 0x18c1b84}, {0x18c1bb0, 0x18c1c60}, {0x2ceb850, 0x2ceb9f0},
+};
+static const LumiCave SP_CAVES[] = {
+    {0x1d104e0, 0x1d105ac}, {0x1d105d0, 0x1d10678}, {0x1d106a0, 0x1d10744}, {0x1d10760, 0x1d107e4}, {0x1d10800, 0x1d10880},
+    {0x1d108a0, 0x1d10944}, {0x1d10970, 0x1d10a10}, {0x1d10a20, 0x1d10ae4}, {0x1d10b10, 0x1d10bc0}, {0x2386d60, 0x2386f00},
+};
+
 const LumiGame LUMI_GAMES[] = {
     {"Brilliant Diamond 1.3.0", "94CEAE325C205C4B9D6F7235552F28FD", "0100000011D90000",
      "9c6b1d847d8fb3a1946b80539de7f0326108568194400044606f4affb5f0a677",
@@ -18,14 +27,18 @@ const LumiGame LUMI_GAMES[] = {
      "9c8a9786e09bef72797cd374296aa633ed2bd6134519bf6a633e2c932d6e4e8a",
      "f4fe05e206348f8e13c80f0d23539dd1d6952da8036d32a0fcabf4daa78f4f50",
      "67df39e4a633913cf65ec615694a590f53ab5419f7d080ac0288494d6b4c079e",
-     "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054", 1},
+     "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054", 1,
+     "a025f9ca67897167dc8b5a6915611a56f3c0cc1bbc3d3a2fe38fdd66fcb97d04",
+     0x5062000, 0x6a6000, 0x4c530c8, 0x4b70630, BD_CAVES, (int)(sizeof BD_CAVES / sizeof BD_CAVES[0])},
     {"Shining Pearl 1.3.0", "38F59CBDA2EB9C44B72F94C4D25935A2", "010018E011D92000",
      "db3b38289975377eae2df2afae24d2e1802d2cbc5af6ec029ed72d1f1cd87c03",
      "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2",
      "9c1e50b7a85821efb7dfba186ee768ffbb49720f14ba244345dac3981663e4b4",
      "51caad670a838136dd6f221d95364e9e0110374fdd47e1c5bbfbf08f932d14d2",
      "7e90e7c1a855f764bf65b04371f2e06e3a2378cd4467b7ba31cf2d1e291faeb9",
-     "3dc576a5e4fbd9de94ba11f26d674c4c868e25b06360410a6d7479f5b8920efb", 1},
+     "3dc576a5e4fbd9de94ba11f26d674c4c868e25b06360410a6d7479f5b8920efb", 1,
+     "052802984896fc5ca2ef351f2145dc42acd7f67f3c0c142477b796a6dd65dc9b",
+     0x5062000, 0x6a6000, 0x4c530c8, 0x4b70630, SP_CAVES, (int)(sizeof SP_CAVES / sizeof SP_CAVES[0])},
 };
 const int LUMI_NGAMES = (int)(sizeof LUMI_GAMES / sizeof LUMI_GAMES[0]);
 
@@ -699,9 +712,32 @@ typedef struct {
     int routed, disabled, stubs;
 } MainResult;
 
-/* Applies the .ips with every jump into the mod routed through a runtime walker. */
-static MainResult patch_main(Nso *main, Words *words, const uint8_t *mod_text, size_t mod_text_len, int64_t main_end,
-                             int64_t sub1_base, uint64_t key_mod, uint64_t fixtbl, uint64_t nfix) {
+/* What patch_main needs to know about the game's main: read from the file itself (BreRun mode),
+ * or built in for a known game (home-screen mode, which has no game files). */
+typedef struct {
+    int64_t main_end, sub1_base, module_object;
+    Nso *main;                 /* if set, function ends are found by reading main */
+    const LumiCave *caves;     /* otherwise, from this table */
+    int ncaves;
+} MainLayout;
+
+static int64_t cave_end(const MainLayout *L, int64_t a) {
+    if (L->main) {
+        int64_t r = a;
+        while (nso_u32(L->main, r) != RET) r += 4; /* main is unchanged at this point */
+        return r;
+    }
+    for (int i = 0; i < L->ncaves; i++)
+        if (L->caves[i].site == a) return L->caves[i].end;
+    fail("unexpected patch layout");
+    return 0;
+}
+
+/* Rewrites the .ips so every jump into the mod goes through a runtime walker. Leaves the result
+ * in words (the .ips's own words, changed) and G.extra (new code); the caller writes them out. */
+static MainResult patch_main(const MainLayout *L, Words *words, const uint8_t *mod_text, size_t mod_text_len,
+                             uint64_t key_mod, uint64_t fixtbl, uint64_t nfix) {
+    int64_t main_end = L->main_end, sub1_base = L->sub1_base;
     MainResult res = {0};
     Cave caves[256];
     int ncaves = 0;
@@ -710,8 +746,7 @@ static MainResult patch_main(Nso *main, Words *words, const uint8_t *mod_text, s
         uint32_t w = words->w[i].word;
         Word *next = words_find(words, a + 4);
         if ((w >> 26) == 0x05 && next && next->word == RET && branch_target(a, w) >= main_end) {
-            int64_t r = a;
-            while (nso_u32(main, r) != RET) r += 4; /* main is unchanged at this point */
+            int64_t r = cave_end(L, a);
             if (ncaves == 256) fail("too many free code areas");
             caves[ncaves].c0 = a + 8;
             caves[ncaves].c1 = r;
@@ -730,9 +765,8 @@ static MainResult patch_main(Nso *main, Words *words, const uint8_t *mod_text, s
         caves[j + 1] = c;
     }
     int64_t W = caves[0].c0;
-    Mod0 m0 = nso_mod0(main);
     Asm a;
-    walker_main(&a, W, m0.module_object, key_mod, fixtbl, nfix);
+    walker_main(&a, W, L->module_object, key_mod, fixtbl, nfix);
     caves[0].c0 += 4 * a.n;
     if (caves[0].c0 > caves[0].c1) fail("walker does not fit");
     for (int i = 0; i < a.n; i++) words_add(&G.extra, W + 4 * i, a.code[i]);
@@ -775,10 +809,42 @@ static MainResult patch_main(Nso *main, Words *words, const uint8_t *mod_text, s
     }
     for (size_t i = 0; i < G.extra.n; i++)
         if (words_find(words, G.extra.w[i].addr)) fail("internal overlap");
-    for (size_t i = 0; i < words->n; i++) nso_put(main, words->w[i].addr, words->w[i].word);
-    for (size_t i = 0; i < G.extra.n; i++) nso_put(main, G.extra.w[i].addr, G.extra.w[i].word);
     res.stubs = nstubs;
     return res;
+}
+
+/* An IPS32 patch (offsets = memory address + 0x100, as kaiHEN and Atmosphere expect) that writes
+ * the words into main. Both lists are sorted by address and don't overlap. */
+static void build_ips32(const Words *a, const Words *b, Buf *out) {
+    size_t n = a->n + b->n, cap = 5 + n * (6 + 4) + 4, pos = 0;
+    uint8_t *o = malloc(cap);
+    if (!o) fail("out of memory");
+    memcpy(o, "IPS32", 5);
+    pos = 5;
+    size_t i = 0, j = 0;
+    int64_t run_start = -1, run_next = -1;
+    size_t len_at = 0;
+    while (i < a->n || j < b->n) {
+        const Word *w = (j >= b->n || (i < a->n && a->w[i].addr < b->w[j].addr)) ? &a->w[i++] : &b->w[j++];
+        if (run_start < 0 || w->addr != run_next || run_next - run_start >= 0xFFFC) {
+            if (run_start >= 0) { o[len_at] = (uint8_t)((run_next - run_start) >> 8); o[len_at + 1] = (uint8_t)(run_next - run_start); }
+            int64_t off = w->addr + 0x100;
+            if (off < 0 || off > 0xFFFFFFFFLL || off == 0x45454F46) { free(o); fail("patch offset can't be stored in IPS32"); }
+            o[pos++] = (uint8_t)(off >> 24); o[pos++] = (uint8_t)(off >> 16); o[pos++] = (uint8_t)(off >> 8); o[pos++] = (uint8_t)off;
+            len_at = pos;
+            pos += 2;
+            run_start = w->addr;
+            run_next = w->addr;
+        }
+        wr32(o + pos, w->word);
+        pos += 4;
+        run_next += 4;
+    }
+    if (run_start >= 0) { o[len_at] = (uint8_t)((run_next - run_start) >> 8); o[len_at + 1] = (uint8_t)(run_next - run_start); }
+    memcpy(o + pos, "EEOF", 4);
+    pos += 4;
+    out->data = o;
+    out->size = pos;
 }
 
 static void cleanup(void) {
@@ -851,8 +917,10 @@ int lumi_patch(const Buf *main_raw, const Buf *s0_raw, const Buf *sub_raw, const
     ModResult r1 = patch_mod(&G.mod, sub1_base, key_main);
     logf_(log, "  %d jumps into the game (%d functions), %d stored pointers\n", r1.jumps, r1.targets, r1.fixups);
     logf_(log, "Rewriting the game's code patch ...\n");
-    MainResult r2 = patch_main(&G.main, &G.ips, G.mod_text_orig, mtl, main_end, sub1_base, key_mod, r1.fixtbl,
-                               (uint64_t)r1.fixups);
+    MainLayout L = {main_end, sub1_base, mm0.module_object, &G.main, NULL, 0};
+    MainResult r2 = patch_main(&L, &G.ips, G.mod_text_orig, mtl, key_mod, r1.fixtbl, (uint64_t)r1.fixups);
+    for (size_t i = 0; i < G.ips.n; i++) nso_put(&G.main, G.ips.w[i].addr, G.ips.w[i].word);
+    for (size_t i = 0; i < G.extra.n; i++) nso_put(&G.main, G.extra.w[i].addr, G.extra.w[i].word);
     logf_(log, "  %d jumps into the mod routed (%d stubs), %d switched off directly\n", r2.routed, r2.stubs, r2.disabled);
     logf_(log, "Compressing the patched code (this takes a minute or two) ...\n");
     g_progress = progress;
@@ -860,6 +928,57 @@ int lumi_patch(const Buf *main_raw, const Buf *s0_raw, const Buf *sub_raw, const
     g_prog_total = nso_compressed_bytes(&G.main) + nso_compressed_bytes(&G.mod);
     lz4_progress(0);
     nso_build(&G.main, out_main);
+    nso_build(&G.mod, out_mod);
+    g_progress = NULL;
+    if (st) {
+        st->jumps = r1.jumps; st->targets = r1.targets; st->fixups = r1.fixups;
+        st->routed = r2.routed; st->stubs = r2.stubs; st->disabled = r2.disabled;
+    }
+    cleanup();
+    return 0;
+}
+
+int lumi_patch_home(const LumiGame *game, const Buf *sub_raw, const Buf *ips_raw, Buf *out_mod, Buf *out_ips,
+                    LumiStats *st, lumi_log_fn log, lumi_progress_fn progress, char *err, size_t errlen) {
+    memset(&G, 0, sizeof G);
+    memset(out_mod, 0, sizeof *out_mod);
+    memset(out_ips, 0, sizeof *out_ips);
+    g_err = err;
+    g_errlen = errlen;
+    g_progress = NULL;
+    if (setjmp(g_jmp)) {
+        LZ4HC_progress_cb = NULL;
+        g_progress = NULL;
+        cleanup();
+        buf_free(out_mod);
+        buf_free(out_ips);
+        return -1;
+    }
+    logf_(log, "Reading the mod code ...\n");
+    nso_load(&G.mod, sub_raw, "subsdk1");
+    parse_ips(ips_raw, &G.ips);
+    size_t mtl = G.mod.s[0].len;
+    G.mod_text_orig = xmalloc(mtl);
+    memcpy(G.mod_text_orig, G.mod.s[0].d, mtl);
+    int64_t main_end = game->main_end, sub1_base = (int64_t)game->main_end + game->subsdk0_end;
+    Mod0 md0 = nso_mod0(&G.mod);
+    uint64_t key_main = game->dynamic, key_mod = (uint64_t)md0.dynamic;
+    if (key_main == key_mod) fail("cannot tell main and the mod apart");
+
+    logf_(log, "Rewriting the mod ...\n");
+    ModResult r1 = patch_mod(&G.mod, sub1_base, key_main);
+    logf_(log, "  %d jumps into the game (%d functions), %d stored pointers\n", r1.jumps, r1.targets, r1.fixups);
+    logf_(log, "Rewriting the game's code patch ...\n");
+    MainLayout L = {main_end, sub1_base, game->module_object, NULL, game->caves, game->ncaves};
+    MainResult r2 = patch_main(&L, &G.ips, G.mod_text_orig, mtl, key_mod, r1.fixtbl, (uint64_t)r1.fixups);
+    logf_(log, "  %d jumps into the mod routed (%d stubs), %d switched off directly\n", r2.routed, r2.stubs, r2.disabled);
+    words_finish(&G.extra);
+    build_ips32(&G.ips, &G.extra, out_ips);
+    logf_(log, "Compressing the patched mod ...\n");
+    g_progress = progress;
+    g_prog_base = 0;
+    g_prog_total = nso_compressed_bytes(&G.mod);
+    lz4_progress(0);
     nso_build(&G.mod, out_mod);
     g_progress = NULL;
     if (st) {

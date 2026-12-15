@@ -24,7 +24,10 @@ Usage: see README.md, or run with --help.
 """
 import argparse, hashlib, io, os, struct, sys, zipfile
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
+
+# True once --home (a game installed on the console, launched from the HOME screen) has been tested.
+HOME_CONSOLE_TESTED = False
 
 # Games this tool knows: the exact input files (main and subsdk0 as unpacked by NX2 BreRun, and
 # Luminescent 2.2F's exefs/subsdk1 and <buildid>.ips), and the output they give with the 'lz4'
@@ -36,14 +39,29 @@ GAMES = [
      "subsdk1": "9c8a9786e09bef72797cd374296aa633ed2bd6134519bf6a633e2c932d6e4e8a",
      "ips":     "f4fe05e206348f8e13c80f0d23539dd1d6952da8036d32a0fcabf4daa78f4f50",
      "out_main":    "67df39e4a633913cf65ec615694a590f53ab5419f7d080ac0288494d6b4c079e",
-     "out_subsdk1": "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054"},
+     "out_subsdk1": "dd0bacaa83574c59642908b6dafacd048e51f48791946bf64cd76399da524054",
+     "out_home_ips": "a025f9ca67897167dc8b5a6915611a56f3c0cc1bbc3d3a2fe38fdd66fcb97d04",
+     "title_id": "0100000011D90000",
+     # What --home needs from the 1.3.0 game code (the same in every copy): where main and
+     # subsdk0 end, main's ModuleObject and dynamic section, and for each place Luminescent's
+     # .ips makes a game function jump into the mod, where that function's code ends.
+     "layout": {"main_end": 0x5062000, "subsdk0_end": 0x6a6000, "module_object": 0x4c530c8, "dynamic": 0x4b70630,
+                "cave_ends": {0x18c1580: 0x18c164c, 0x18c1670: 0x18c1718, 0x18c1740: 0x18c17e4, 0x18c1800: 0x18c1884,
+                              0x18c18a0: 0x18c1920, 0x18c1940: 0x18c19e4, 0x18c1a10: 0x18c1ab0, 0x18c1ac0: 0x18c1b84,
+                              0x18c1bb0: 0x18c1c60, 0x2ceb850: 0x2ceb9f0}}},
     {"name": "Shining Pearl 1.3.0", "build_id": "38F59CBDA2EB9C44B72F94C4D25935A2", "console_tested": True,
      "main":    "db3b38289975377eae2df2afae24d2e1802d2cbc5af6ec029ed72d1f1cd87c03",
      "subsdk0": "67a38fcf89cd13e040a021eb3d157072f38ebf6680a907874c35c7b231b5d4e2",
      "subsdk1": "9c1e50b7a85821efb7dfba186ee768ffbb49720f14ba244345dac3981663e4b4",
      "ips":     "51caad670a838136dd6f221d95364e9e0110374fdd47e1c5bbfbf08f932d14d2",
      "out_main":    "7e90e7c1a855f764bf65b04371f2e06e3a2378cd4467b7ba31cf2d1e291faeb9",
-     "out_subsdk1": "3dc576a5e4fbd9de94ba11f26d674c4c868e25b06360410a6d7479f5b8920efb"},
+     "out_subsdk1": "3dc576a5e4fbd9de94ba11f26d674c4c868e25b06360410a6d7479f5b8920efb",
+     "out_home_ips": "052802984896fc5ca2ef351f2145dc42acd7f67f3c0c142477b796a6dd65dc9b",
+     "title_id": "010018E011D92000",
+     "layout": {"main_end": 0x5062000, "subsdk0_end": 0x6a6000, "module_object": 0x4c530c8, "dynamic": 0x4b70630,
+                "cave_ends": {0x1d104e0: 0x1d105ac, 0x1d105d0: 0x1d10678, 0x1d106a0: 0x1d10744, 0x1d10760: 0x1d107e4,
+                              0x1d10800: 0x1d10880, 0x1d108a0: 0x1d10944, 0x1d10970: 0x1d10a10, 0x1d10a20: 0x1d10ae4,
+                              0x1d10b10: 0x1d10bc0, 0x2386d60: 0x2386f00}}},
 ]
 
 def sha256(b): return hashlib.sha256(b).hexdigest()
@@ -415,25 +433,42 @@ def patch_mod(mod, sub1_sw1_base, key_main):
         assert struct.unpack_from("<I", ro, tbl_off + 4 * i)[0] == mt
     return {"jumps": len(sites), "targets": len(targets), "fixups": len(fix), "fixtbl": fixtbl, "compact": compact}
 
-def patch_main(main, ips_words, mod_original_text, main_end, sub1_sw1_base, key_mod, fixtbl, nfix):
-    """Applies the .ips with every jump into the mod routed through a runtime walker."""
+def main_layout(main, s0):
+    """The layout details patch_main needs, read from the game's own main and subsdk0."""
+    t = bytes(main.segs[0][1]); m0 = main.mod0()
+    def cave_end(a):
+        r = a
+        while struct.unpack_from("<I", t, r)[0] != RET: r += 4
+        return r
+    return {"main_end": main.mem_end(), "subsdk0_end": s0.mem_end(), "module_object": m0["module_object"],
+            "dynamic": m0["dynamic"], "cave_end": cave_end}
+
+def builtin_layout(game):
+    """The same details, built in for a known game (for --home, which has no game files)."""
+    L = dict(game["layout"]); ends = L.pop("cave_ends")
+    def cave_end(a):
+        if a not in ends: raise SystemExit("unexpected patch layout for %s" % game["name"])
+        return ends[a]
+    L["cave_end"] = cave_end
+    return L
+
+def patch_main(ips_words, mod_original_text, layout, key_mod, fixtbl, nfix):
+    """Rewrites the .ips so every jump into the mod goes through a runtime walker. Returns the
+    complete set of words to write into main (address -> word) and some counts."""
+    main_end = layout["main_end"]; sub1_sw1_base = main_end + layout["subsdk0_end"]
     words = dict(ips_words)
-    orig_text = bytes(main.segs[0][1])
     caves = []
     for a in sorted(words):
         w = words[a]
         if (w >> 26) == 0x05 and words.get(a + 4) == RET and branch_target(a, w) >= main_end:
-            r = a
-            while struct.unpack_from("<I", orig_text, r)[0] != RET: r += 4
-            caves.append([a + 8, r])
+            caves.append([a + 8, layout["cave_end"](a)])
     if not caves: raise SystemExit("no free code space found (unexpected patch layout)")
     for x in words:
         for c0, c1 in caves:
             if c0 <= x < c1: raise SystemExit("patch overlaps free code space (unexpected patch layout)")
     caves.sort(key=lambda c: -(c[1] - c[0]))
     W = caves[0][0]
-    m0 = main.mod0()
-    wk = walker_main(W, m0["module_object"], key_mod, fixtbl, nfix)
+    wk = walker_main(W, layout["module_object"], key_mod, fixtbl, nfix)
     caves[0][0] += 4 * len(wk)
     if caves[0][0] > caves[0][1]: raise SystemExit("walker does not fit")
     extra = {W + 4 * i: x for i, x in enumerate(wk)}
@@ -458,8 +493,20 @@ def patch_main(main, ips_words, mod_original_text, main_end, sub1_sw1_base, key_
     for k, v in extra.items():
         if k in words: raise SystemExit("internal overlap")
         words[k] = v
-    for a in sorted(words): main.put(a, words[a])
-    return {"routed": routed, "disabled": disabled, "stubs": len(stubs)}
+    return words, {"routed": routed, "disabled": disabled, "stubs": len(stubs)}
+
+def build_ips32(words):
+    """An IPS32 patch (offsets = memory address + 0x100, as kaiHEN and Atmosphere expect) that
+    writes the given words into main."""
+    out = bytearray(b"IPS32"); addrs = sorted(words); i = 0
+    while i < len(addrs):
+        start = addrs[i]; data = bytearray()
+        while i < len(addrs) and addrs[i] == start + len(data) and len(data) < 0xFFFC:
+            data += struct.pack("<I", words[addrs[i]]); i += 1
+        off = start + 0x100
+        if off > 0xFFFFFFFF or off == 0x45454F46: raise SystemExit("patch offset can't be stored in IPS32")
+        out += struct.pack(">IH", off, len(data)) + data
+    return bytes(out + b"EEOF")
 
 # --------------------------------------------------------------------------------------
 # Inputs / outputs
@@ -511,13 +558,17 @@ def update_brerun_lists(folder, outdir, new_files):
 
 def main_cli():
     ap = argparse.ArgumentParser(description="Unofficial Switch 2 / non-contiguous-layout fix for Luminescent Platinum (BD/SP 1.3.0).")
-    ap.add_argument("--exefs", required=True, help="folder with YOUR game's unpacked ExeFS (needs 'main' and 'subsdk0'), e.g. NX2 BreRun's import folder ...nsp.nxbrerun/exefs")
+    ap.add_argument("--exefs", help="folder with YOUR game's unpacked ExeFS (needs 'main' and 'subsdk0'), e.g. NX2 BreRun's import folder ...nsp.nxbrerun/exefs. Not used with --home")
     ap.add_argument("--lumi", required=True, help="the official Luminescent release zip, or the folder you extracted it to")
     ap.add_argument("--out", required=True, help="output folder (created if missing)")
     ap.add_argument("--brerun-prepared", help="optional: NX2 BreRun prepared folder (contains .brerun-exefs-inventory-v1); writes updated fingerprint lists into --out")
     ap.add_argument("--force", action="store_true", help="continue with untested input versions, or a game not yet tested on a console")
+    ap.add_argument("--home", action="store_true", help="make files for a game installed on the console (eShop or cartridge, with the 1.3.0 update), launched from the HOME screen with kaiHEN's mods. Needs only --lumi; no game files")
+    ap.add_argument("--game", choices=["BD", "SP"], help="with --home: which game, if --lumi has files for both")
     a = ap.parse_args()
     print("lumi_switch2_patch %s" % VERSION)
+    if a.home: return home_cli(a)
+    if not a.exefs: ap.error("--exefs is required (or use --home)")
     main_raw = open(os.path.join(a.exefs, "main"), "rb").read()
     s0_raw = open(os.path.join(a.exefs, "subsdk0"), "rb").read()
     main = Nso(main_raw, "main"); s0 = Nso(s0_raw, "subsdk0")
@@ -546,7 +597,8 @@ def main_cli():
     print("  %d jumps into the game (%d functions), %d stored pointers%s" % (r1["jumps"], r1["targets"], r1["fixups"],
           ", compact stubs" if r1["compact"] else ""))
     print("Rewriting the game's code patch ...")
-    r2 = patch_main(main, parse_ips(ips_raw), mod_text_orig, main_end, sub1_base, key_mod, r1["fixtbl"], r1["fixups"])
+    words, r2 = patch_main(parse_ips(ips_raw), mod_text_orig, main_layout(main, s0), key_mod, r1["fixtbl"], r1["fixups"])
+    for addr_ in sorted(words): main.put(addr_, words[addr_])
     print("  %d jumps into the mod routed (%d stubs), %d switched off directly" % (r2["routed"], r2["stubs"], r2["disabled"]))
     print("Compressing (this can take a few minutes without the 'lz4' package) ...")
     out_main = main.build(); out_mod = mod.build()
@@ -567,6 +619,54 @@ def main_cli():
             print(" they decode to exactly the same code and data.)")
         else:
             print("WARNING: the result differs from the reference build. Please report this.")
+
+def home_cli(a):
+    """--home: a rewritten .ips plus the patched subsdk1, for kaiHEN's mod folders."""
+    choices = [g for g in GAMES if a.game is None or g["title_id"] == {"BD": "0100000011D90000", "SP": "010018E011D92000"}[a.game]]
+    found = []
+    for g in choices:
+        try: found.append((g,) + read_lumi(a.lumi, g["build_id"], g))
+        except SystemExit: pass
+    if not found: raise SystemExit("no Luminescent 2.2F files for BD or SP 1.3.0 found in %s" % a.lumi)
+    if len(found) > 1: raise SystemExit("found Luminescent files for both games; choose one with --game BD or --game SP")
+    game, sub_raw, ips_raw = found[0]
+    if sha256(sub_raw) != game["subsdk1"] or sha256(ips_raw) != game["ips"]:
+        raise SystemExit("--home needs the exact Luminescent 2.2F release files for %s (they don't match)" % game["name"])
+    print("Making home-screen files for %s + Luminescent 2.2F." % game["name"])
+    if not HOME_CONSOLE_TESTED:
+        print("This --home mode is new: its result is the same code as the tested builds, but it hasn't been")
+        print("tested from the HOME screen on a console yet.")
+        if not a.force: raise SystemExit("Refusing to continue. Use --force to try it anyway (at your own risk).")
+    layout = builtin_layout(game)
+    mod = Nso(sub_raw, "subsdk1"); mod_text_orig = bytes(mod.segs[0][1])
+    key_main = layout["dynamic"]; key_mod = mod.mod0()["dynamic"]
+    print("Rewriting the mod ...")
+    r1 = patch_mod(mod, layout["main_end"] + layout["subsdk0_end"], key_main)
+    print("  %d jumps into the game (%d functions), %d stored pointers%s" % (r1["jumps"], r1["targets"], r1["fixups"],
+          ", compact stubs" if r1["compact"] else ""))
+    print("Rewriting the game's code patch ...")
+    words, r2 = patch_main(parse_ips(ips_raw), mod_text_orig, layout, key_mod, r1["fixtbl"], r1["fixups"])
+    print("  %d jumps into the mod routed (%d stubs), %d switched off directly" % (r2["routed"], r2["stubs"], r2["disabled"]))
+    ips_out = build_ips32(words)
+    print("Compressing subsdk1 ...")
+    out_mod = mod.build()
+    exefs_dir = os.path.join(a.out, "kaihen", "contents", game["title_id"], "exefs")
+    ips_dir = os.path.join(a.out, "kaihen", "exefs_patches", "lumi-switch2-fix")
+    os.makedirs(exefs_dir, exist_ok=True); os.makedirs(ips_dir, exist_ok=True)
+    open(os.path.join(exefs_dir, "subsdk1"), "wb").write(out_mod)
+    open(os.path.join(ips_dir, game["build_id"] + ".ips"), "wb").write(ips_out)
+    print("Done:")
+    print("  kaihen/contents/%s/exefs/subsdk1  sha256 %s" % (game["title_id"], sha256(out_mod)))
+    print("  kaihen/exefs_patches/lumi-switch2-fix/%s.ips  sha256 %s" % (game["build_id"], sha256(ips_out)))
+    if sha256(out_mod) == game["out_subsdk1"] and sha256(ips_out) == game.get("out_home_ips"):
+        print("Result is identical to the tested build.")
+    elif _lz4block is None and sha256(ips_out) == game.get("out_home_ips"):
+        print("(subsdk1 was built with the slower built-in compressor, so it differs from the reference build;")
+        print(" it decodes to exactly the same code and data.)")
+    print()
+    print("Copy the 'kaihen' folder from %s to the root of your SD card, and put Luminescent's" % a.out)
+    print("romfs folder in kaihen/contents/%s/romfs/. Remove Luminescent's own %s.ips" % (game["title_id"], game["build_id"]))
+    print("from sdmc:/kaihen/exefs_patches/ if you put it there: this .ips replaces it.")
 
 if __name__ == "__main__":
     main_cli()
