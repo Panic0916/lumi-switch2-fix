@@ -27,7 +27,7 @@ import argparse, hashlib, io, os, struct, sys, zipfile
 VERSION = "1.3.0"
 
 # True once --home (a game installed on the console, launched from the HOME screen) has been tested.
-HOME_CONSOLE_TESTED = False
+HOME_CONSOLE_TESTED = True
 
 # Games this tool knows: the exact input files (main and subsdk0 as unpacked by NX2 BreRun, and
 # Luminescent 2.2F's exefs/subsdk1 and <buildid>.ips), and the output they give with the 'lz4'

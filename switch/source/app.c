@@ -440,8 +440,9 @@ static int run_home(const LumiGame *game, const char *ipspath, const List *subs)
     if (!is_dir(p))
         ui_printf(C_YELLOW "\n  Note: Luminescent's romfs was not found in\n  /kaihen/contents/%s/romfs/. Copy it there"
                   " too, or the game will start\n  without Luminescent's data." C_RESET "\n", game->title_id);
-    ui_printf(C_YELLOW "\n  The game needs the 1.3.0 update installed. It will use its normal save:\n"
-              "  back that save up first, and keep the console offline." C_RESET "\n\n");
+    ui_printf(C_YELLOW "\n  The game needs the 1.3.0 update installed. It uses the game's normal save,\n"
+              "  and can't use a save from the unmodified game: play on a user profile with\n"
+              "  no save for this game. Back up your saves and keep the console offline." C_RESET "\n\n");
     if (!LUMI_HOME_CONSOLE_TESTED) {
         ui_printf(C_YELLOW "This HOME-screen mode is new: its result is the same code as the tested builds,\n"
                   "but it hasn't been tested from the HOME screen on a console yet." C_RESET "\n");

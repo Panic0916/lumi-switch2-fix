@@ -34,7 +34,7 @@ typedef struct {
 } LumiGame;
 
 /* 1 once the HOME-screen mode (lumi_patch_home) has been tested on a console. */
-#define LUMI_HOME_CONSOLE_TESTED 0
+#define LUMI_HOME_CONSOLE_TESTED 1
 
 extern const LumiGame LUMI_GAMES[];
 extern const int LUMI_NGAMES;
