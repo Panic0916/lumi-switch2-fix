@@ -66,30 +66,6 @@ What the app does, in order:
 
 If BreRun re-imports or re-prepares the game later, just run the app again. To undo the last run, copy the files from its backup folder back into the prepared folder, keeping the same layout. To go back to the unmodified game, see [Uninstalling](#uninstalling-back-to-the-unmodified-game).
 
-## Option C: a game installed on the console (HOME screen, being tested)
-
-For an **eShop or cartridge copy** of Brilliant Diamond or Shining Pearl, with the **1.3.0 update installed**, launched from the HOME screen with kaiHEN's mods (LayeredFS) turned on. Plain Luminescent crashes this way too, so it needs the fix. This mode needs **only the Luminescent release**: no game dump, no keys, no PC.
-
-Instead of a patched copy of the game's code, the app writes a rewritten `.ips` patch (Luminescent's patch with the fix built in) that kaiHEN applies to the installed game's own code at launch, plus the patched `subsdk1`. Applied to the 1.3.0 code, that `.ips` gives exactly the same code and data as the builds tested through BreRun. Launching this way hasn't been tested on a console yet, so the app asks you to confirm with **Y** (`--force` on PC).
-
-1. **Back up the game's save.** Played this way, Luminescent uses the game's normal save. Keep the console offline (see [Limits and warnings](#limits-and-warnings)).
-2. **Install Luminescent's game data** in kaiHEN's mod folder:
-   - Brilliant Diamond: `sdmc:/kaihen/contents/0100000011D90000/romfs/`
-   - Shining Pearl: `sdmc:/kaihen/contents/010018E011D92000/romfs/`
-3. **Give the app Luminescent's code files**, the same as in Option A: copy the release's `exefs` folder to `sdmc:/switch/lumi-switch2-fix/lumi/BD/exefs/` or `.../lumi/SP/exefs/`. If you already set Luminescent up the kaiHEN way (its `subsdk1` in `kaihen/contents/<title ID>/exefs/` and its `.ips` in `kaihen/exefs_patches/<folder>/`), the app finds them there too. Keep a copy in `lumi/BD/exefs/` or `lumi/SP/exefs/` anyway, so you can run the app again later.
-4. **Run "Lumi Switch 2 Fix"** and choose **"<game> - HOME screen"**. Press **A**, then **Y**.
-5. **Launch the game from the HOME screen** with kaiHEN running.
-
-The app writes:
-- `sdmc:/kaihen/contents/<title ID>/exefs/subsdk1` (the patched mod)
-- `sdmc:/kaihen/exefs_patches/lumi-switch2-fix/<build ID>.ips` (the rewritten patch)
-
-It also removes Luminescent's own `.ips` from `sdmc:/kaihen/exefs_patches/`, because the new one replaces it and both must not be applied. Everything it replaces or removes is backed up to `sdmc:/switch/lumi-switch2-fix/backup/home-<title ID>-<date>-<time>/`.
-
-On a PC: `python lumi_switch2_patch.py --home --force --lumi <Luminescent zip or folder> --out <output folder>` (add `--game BD` or `--game SP` if the folder has both). Copy the `kaihen` folder it makes to the root of your SD card.
-
-**To undo it:** delete those two files (and the `romfs` folder, to remove Luminescent completely), or turn kaiHEN's mods off.
-
 ## Option B: on a PC (Python)
 
 ```
@@ -114,6 +90,30 @@ Output: `<out>/exefs/main` and `<out>/exefs/subsdk1`. If you pass `--brerun-prep
 6. **Launch.** On a new game, the language screen should have a gold background. The party screen should offer nicknaming and move changes, and the Pokémon Center nurse should act normally.
 
 If BreRun re-imports or re-prepares the game later, it discards these files. Repeat steps 3–5.
+
+## Option C: a game installed on the console (HOME screen, being tested)
+
+For an **eShop or cartridge copy** of Brilliant Diamond or Shining Pearl, with the **1.3.0 update installed**, launched from the HOME screen with kaiHEN's mods (LayeredFS) turned on. Plain Luminescent crashes this way too, so it needs the fix. This mode needs **only the Luminescent release**: no game dump, no keys, no PC.
+
+Instead of a patched copy of the game's code, the app writes a rewritten `.ips` patch (Luminescent's patch with the fix built in) that kaiHEN applies to the installed game's own code at launch, plus the patched `subsdk1`. Applied to the 1.3.0 code, that `.ips` gives exactly the same code and data as the builds tested through BreRun. Launching this way hasn't been tested on a console yet, so the app asks you to confirm with **Y** (`--force` on PC).
+
+1. **Back up the game's save.** Played this way, Luminescent uses the game's normal save. Keep the console offline (see [Limits and warnings](#limits-and-warnings)).
+2. **Install Luminescent's game data** in kaiHEN's mod folder:
+   - Brilliant Diamond: `sdmc:/kaihen/contents/0100000011D90000/romfs/`
+   - Shining Pearl: `sdmc:/kaihen/contents/010018E011D92000/romfs/`
+3. **Give the app Luminescent's code files**, the same as in Option A: copy the release's `exefs` folder to `sdmc:/switch/lumi-switch2-fix/lumi/BD/exefs/` or `.../lumi/SP/exefs/`. If you already set Luminescent up the kaiHEN way (its `subsdk1` in `kaihen/contents/<title ID>/exefs/` and its `.ips` in `kaihen/exefs_patches/<folder>/`), the app finds them there too. Keep a copy in `lumi/BD/exefs/` or `lumi/SP/exefs/` anyway, so you can run the app again later.
+4. **Run "Lumi Switch 2 Fix"** and choose **"<game> - HOME screen"**. Press **A**, then **Y**.
+5. **Launch the game from the HOME screen** with kaiHEN running.
+
+The app writes:
+- `sdmc:/kaihen/contents/<title ID>/exefs/subsdk1` (the patched mod)
+- `sdmc:/kaihen/exefs_patches/lumi-switch2-fix/<build ID>.ips` (the rewritten patch)
+
+It also removes Luminescent's own `.ips` from `sdmc:/kaihen/exefs_patches/`, because the new one replaces it and both must not be applied. Everything it replaces or removes is backed up to `sdmc:/switch/lumi-switch2-fix/backup/home-<title ID>-<date>-<time>/`.
+
+On a PC: `python lumi_switch2_patch.py --home --force --lumi <Luminescent zip or folder> --out <output folder>` (add `--game BD` or `--game SP` if the folder has both). Copy the `kaihen` folder it makes to the root of your SD card.
+
+**To undo it:** delete those two files (and the `romfs` folder, to remove Luminescent completely), or turn kaiHEN's mods off.
 
 ## Troubleshooting
 
