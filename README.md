@@ -117,6 +117,7 @@ On a PC: `python lumi_switch2_patch.py --home --lumi <Luminescent zip or folder>
 
 ## Troubleshooting
 
+- **Nicknaming a Pokémon (or anything that opens the on-screen keyboard) freezes or crashes the game.** This is a known kaiHEN bug, not this patch or Luminescent: while a game has a RomFS mod active (Luminescent always does), kaiHEN's mod loader freezes the system's library applets, including the software keyboard. It's fixed in kaiHEN [pull request #76](https://github.com/ouncebrew/kaihen/pull/76), which isn't in a kaiHEN release yet (the newest is 20261201.1). Until a kaiHEN update includes it, skip nicknames (party menu, after catching, Name Rater), and save before trying. Once it's fixed in kaiHEN, nicknaming should work with no change here.
 - **NX2 BreRun: protect your save if the patch gets undone.** If BreRun re-imports or re-prepares the game, it rebuilds its folder from the original files and the patch is gone until you run the patcher again. Luminescent's save can't be used by the unpatched game: it starts fresh, saves an empty game, and when you close it BreRun copies that empty save back into the slot, replacing your progress. So:
   - If Luminescent boots as plain Brilliant Diamond / Shining Pearl, or shows a message about the save data or starting a new save, **close it without saving** and run the patcher again before launching.
   - Before changing anything (re-running the patcher, changing BreRun settings, trying a new version), back up with **Y → Options → Back up saved data** in BreRun, or test in a spare save slot.
